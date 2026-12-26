@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseKeystorePath = System.getenv("FOCUSGUARD_KEYSTORE_PATH")
+
 android {
     namespace = "org.focusguard.companion"
     compileSdk = 35
@@ -11,9 +13,29 @@ android {
         applicationId = "org.focusguard.companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (!releaseKeystorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("FOCUSGUARD_STORE_PASSWORD")
+                keyAlias = System.getenv("FOCUSGUARD_KEY_ALIAS")
+                keyPassword = System.getenv("FOCUSGUARD_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            if (!releaseKeystorePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     compileOptions {
