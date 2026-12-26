@@ -18,7 +18,6 @@ from .app_blocker import DEFAULT_CONFIG as APP_BLOCK_CONFIG, add_blocked_app, lo
 from .hosts import atomic_write
 from .policy import Policy
 from .domains import normalize_domain
-from .runtime import diagnose_active_backend
 
 DASHBOARD_TOKEN = Path("/var/lib/focusguard/dashboard.token")
 DASHBOARD_CERT = Path("/etc/focusguard/dashboard.crt")
@@ -151,7 +150,13 @@ def create_dashboard_server(
             try:
                 policy = Policy.load(policy_path) if policy_path.exists() else Policy()
                 session = focus_status(state_path=focus_state)
+                nm_active = Path("/var/lib/focusguard/networkmanager-state.json").exists()
+                resolved_active = Path("/var/lib/focusguard/systemd-resolved-state.json").exists()
+                backend = ("conflict" if nm_active and resolved_active else
+                           "networkmanager" if nm_active else
+                           "systemd-resolved" if resolved_active else "none")
                 self._json(200, {
+                    "dns_backend": backend,
                     "enabled_categories": sorted(policy.enabled_categories),
                     "domain_counts": {key: len(value) for key, value in policy.categories.items()},
                     "custom_domain_count": len(policy.custom_domains),
