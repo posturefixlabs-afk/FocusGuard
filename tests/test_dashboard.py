@@ -143,3 +143,32 @@ def test_dashboard_rejects_category_edits_during_active_focus(tmp_path):
         server.shutdown()
         thread.join(timeout=3)
         server.server_close()
+
+def test_dashboard_can_manage_configured_application_blocklist(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import focusguard.app_blocker as app_blocker
+    import focusguard.dashboard as dashboard
+    monkeypatch.setattr(app_blocker.pwd, "getpwnam",
+                        lambda name: SimpleNamespace(pw_uid=1000, pw_name=name))
+    config = tmp_path / "policy.json"
+    app_config = tmp_path / "apps.json"
+    app_config.write_text(json.dumps({
+        "target_uid": 1000, "target_user": "daniel", "process_names": []
+    }))
+    monkeypatch.setattr(dashboard, "APP_BLOCK_CONFIG", app_config)
+    server = create_dashboard_server(token="t" * 40, policy_path=config, port=0,
+                                     apply=lambda p: None)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        response = request(base + "/api/apps", token="t" * 40, method="POST",
+                           body={"action": "add", "process": "vlc"})
+        assert "vlc" in response.read().decode()
+        response = request(base + "/api/apps", token="t" * 40, method="POST",
+                           body={"action": "remove", "process": "vlc"})
+        assert "vlc" not in response.read().decode()
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
