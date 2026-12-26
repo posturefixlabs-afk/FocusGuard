@@ -97,6 +97,14 @@ def activate_firewall(
         raise FileNotFoundError(f"reviewable firewall rules are missing: {rules_path}")
     rules_template = rules_path.read_text(encoding="utf-8")
     validate_nftables_rules(rules_template)
+    existing = runner(
+        ["nft", "list", "table", "inet", "focusguard"],
+        check=False, capture_output=True, text=True, timeout=8,
+    )
+    if existing.returncode == 0:
+        raise RuntimeError("nftables table inet focusguard already exists; refusing to replace it")
+    if service_path.exists() and "Managed by FocusGuard" not in service_path.read_text(encoding="utf-8"):
+        raise RuntimeError(f"refusing to overwrite unmanaged systemd unit: {service_path}")
     try:
         dnsmasq_uid = pwd.getpwnam("dnsmasq").pw_uid
     except KeyError as exc:
@@ -106,15 +114,6 @@ def activate_firewall(
     import re
     rules = re.sub(r"meta skuid [^ ]+", f"meta skuid {dnsmasq_uid}", rules_template)
     validate_nftables_rules(rules)
-    atomic_write(rules_path, rules)
-    existing = runner(
-        ["nft", "list", "table", "inet", "focusguard"],
-        check=False, capture_output=True, text=True, timeout=8,
-    )
-    if existing.returncode == 0:
-        raise RuntimeError("nftables table inet focusguard already exists; refusing to replace it")
-    if service_path.exists() and "Managed by FocusGuard" not in service_path.read_text(encoding="utf-8"):
-        raise RuntimeError(f"refusing to overwrite unmanaged systemd unit: {service_path}")
 
     service_existed = service_path.exists()
     previous_service = service_path.read_text(encoding="utf-8") if service_existed else None
@@ -123,6 +122,7 @@ def activate_firewall(
         backup_path.write_text(previous_service or "", encoding="utf-8")
     atomic_write(service_path, render_firewall_service(nft, rules_path))
     try:
+        atomic_write(rules_path, rules)
         runner(["nft", "-c", "-f", str(rules_path)], check=True,
                capture_output=True, text=True, timeout=15)
         runner(["systemctl", "daemon-reload"], check=True,
