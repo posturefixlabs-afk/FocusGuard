@@ -58,10 +58,39 @@ class FocusGuardVpnService : VpnService() {
             tunnel = descriptor
             running.set(true)
             getSharedPreferences(STATUS_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true).apply()
-            worker = Thread({ processDns(descriptor) }, "FocusGuard-DNS").apply { start() }
+            getSharedPreferences(STATUS_PREFS, MODE_PRIVATE).edit()
+                .putBoolean(KEY_RUNNING, true)
+                .remove(KEY_LAST_ERROR)
+                .apply()
+            worker = Thread({
+                try {
+                    processDns(descriptor)
+                } catch (error: Exception) {
+                    if (running.get()) {
+                        getSharedPreferences(STATUS_PREFS, MODE_PRIVATE).edit()
+                            .putString(KEY_LAST_ERROR, error.message ?: error.javaClass.simpleName)
+                            .apply()
+                    }
+                } finally {
+                    // A live flag is meaningful only while the DNS worker is alive.
+                    if (running.compareAndSet(true, false)) {
+                        getSharedPreferences(STATUS_PREFS, MODE_PRIVATE).edit()
+                            .putBoolean(KEY_RUNNING, false)
+                            .apply()
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
+                }
+            }, "FocusGuard-DNS").apply {
+                isDaemon = true
+                start()
+            }
         } catch (_: Exception) {
             running.set(false)
-            getSharedPreferences(STATUS_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
+            getSharedPreferences(STATUS_PREFS, MODE_PRIVATE).edit()
+                .putBoolean(KEY_RUNNING, false)
+                .putString(KEY_LAST_ERROR, "VPN startup failed")
+                .apply()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -77,8 +106,10 @@ class FocusGuardVpnService : VpnService() {
                 if (size <= 0) continue
                 val reply = handleIpv4Udp(buffer, size) ?: continue
                 output.write(reply)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 if (!running.get()) break
+                // Do not silently keep reporting protection when the packet worker has failed.
+                throw error
             }
         }
     }
@@ -191,6 +222,7 @@ class FocusGuardVpnService : VpnService() {
         const val ACTION_STOP = "org.focusguard.companion.STOP_VPN"
         const val STATUS_PREFS = "focusguard_vpn_status"
         const val KEY_RUNNING = "running"
+        const val KEY_LAST_ERROR = "last_error"
         const val VPN_ADDRESS = "10.111.222.1"
         const val DNS_ADDRESS = "10.111.222.2"
         const val UPSTREAM_DNS = "1.1.1.1"
