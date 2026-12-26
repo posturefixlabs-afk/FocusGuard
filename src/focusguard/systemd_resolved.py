@@ -62,7 +62,7 @@ def render_dnsmasq_config(
     ]
     lines.extend(f"server={server}" for server in servers)
     for domain in normalized:
-        lines.extend((f"address=/{domain}/0.0.0.0", f"address=/{domain}/::"))
+        lines.append(f"address=/{domain}/#")
     return "\n".join(lines) + "\n"
 
 
@@ -239,9 +239,18 @@ def activate_systemd_resolved(
             if "nameserver 127.0.0.53" not in resolv_conf.read_text(encoding="utf-8"):
                 raise RuntimeError("systemd-resolved stub listener is not present after activation")
             domain = sorted(domains)[0]
-            result = _run(runner, ["resolvectl", "query", domain], check=False)
-            if result.returncode or "0.0.0.0" not in result.stdout:
-                raise RuntimeError(f"DNS filtering verification failed for {domain}")
+            # Verify both address families explicitly. A generic query can hide
+            # a leak in the other family or return only one RR type.
+            for record_type, expected_address in (("A", "0.0.0.0"), ("AAAA", "::")):
+                result = _run(
+                    runner,
+                    ["resolvectl", "query", f"--type={record_type}", domain],
+                    check=False,
+                )
+                if result.returncode or expected_address not in result.stdout:
+                    raise RuntimeError(
+                        f"DNS filtering verification failed for {domain} ({record_type})"
+                    )
     except Exception as activation_error:
         try:
             # Never remove the resolver's 127.0.0.1 route while dnsmasq may still run.

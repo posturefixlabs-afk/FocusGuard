@@ -17,7 +17,8 @@ def test_renderers_route_resolved_to_local_dnsmasq_and_avoid_loop():
     assert "no-resolv" in config
     assert "listen-address=127.0.0.1" in config
     assert "server=1.1.1.1" in config
-    assert config.index("address=/a.example/0.0.0.0") < config.index("address=/z.example/0.0.0.0")
+    assert config.index("address=/a.example/#") < config.index("address=/z.example/#")
+    assert "address=/a.example/0.0.0.0" not in config
     assert "127.0.0.53" not in config
 
 
@@ -173,7 +174,8 @@ def _fake_system_runner(tmp_path, *, fail_once=None, fail_stop=False):
         ):
             result = CompletedProcess(args, 1, "", "simulated command failure")
         elif args[0] == "resolvectl":
-            result = CompletedProcess(args, 0, "adult.example: 0.0.0.0\n", "")
+            answer = "::" if "--type=AAAA" in args else "0.0.0.0"
+            result = CompletedProcess(args, 0, f"adult.example: {answer}\n", "")
         else:
             result = CompletedProcess(args, 0, "", "")
         if check and result.returncode:
@@ -190,7 +192,8 @@ def _fake_system_runner(tmp_path, *, fail_once=None, fail_stop=False):
     ("systemctl", "daemon-reload"),
     ("systemctl", "enable", "--now", "focusguard-dnsmasq.service"),
     ("systemctl", "restart", "systemd-resolved.service"),
-    ("resolvectl", "query", "adult.example"),
+    ("resolvectl", "query", "--type=A", "adult.example"),
+    ("resolvectl", "query", "--type=AAAA", "adult.example"),
 ])
 def test_activation_rolls_back_after_service_stage_failures(tmp_path, monkeypatch, failed_command):
     monkeypatch.setattr(sr.os, "geteuid", lambda: 0)

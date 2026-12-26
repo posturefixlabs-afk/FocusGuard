@@ -33,7 +33,7 @@ def render_nm_dnsmasq_config(domains: set[str]) -> str:
     normalized = sorted({normalize_domain(item) for item in domains})
     lines = ["# Managed by FocusGuard; NetworkManager supplies upstream DNS."]
     for domain in normalized:
-        lines.extend((f"address=/{domain}/0.0.0.0", f"address=/{domain}/::"))
+        lines.append(f"address=/{domain}/#")
     return "\n".join(lines) + "\n"
 
 

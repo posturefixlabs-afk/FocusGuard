@@ -28,7 +28,7 @@ def render_dnsmasq_config(domains: set[str], upstreams: tuple[str, ...] = DEFAUL
     ]
     lines.extend(f"server={server}" for server in servers)
     for domain in normalized:
-        lines.extend((f"address=/{domain}/0.0.0.0", f"address=/{domain}/::"))
+        lines.append(f"address=/{domain}/#")
     return "\n".join(lines) + "\n"
 
 def render_resolver_config(upstream: str = "1.1.1.1") -> str:

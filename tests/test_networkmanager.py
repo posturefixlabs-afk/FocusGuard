@@ -7,7 +7,8 @@ from focusguard.policy import Policy
 def test_nm_renderers_are_deterministic_and_block_subdomains():
     assert nm.render_nm_config() == "# Managed by FocusGuard.\n[main]\ndns=dnsmasq\n"
     rendered = nm.render_nm_dnsmasq_config({"z.example", "a.example"})
-    assert rendered.index("address=/a.example/0.0.0.0") < rendered.index("address=/z.example/0.0.0.0")
+    assert rendered.index("address=/a.example/#") < rendered.index("address=/z.example/#")
+    assert "address=/a.example/0.0.0.0" not in rendered
     assert "server=" not in rendered
 
 
