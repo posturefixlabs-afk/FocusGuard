@@ -156,6 +156,8 @@ def _snapshot(target: Path, backup: Path) -> dict:
 def _restore_records(records: list[dict]) -> None:
     for record in reversed(records):
         target, backup = Path(record["path"]), Path(record["backup"])
+        if target.is_symlink() or backup.is_symlink():
+            raise RuntimeError(f"refusing rollback through symlink: {target} or {backup}")
         if record["existed"]:
             if not backup.exists():
                 raise RuntimeError(f"missing rollback backup: {backup}")
@@ -241,8 +243,21 @@ def rollback_systemd_resolved(
         raise FileNotFoundError("no FocusGuard systemd-resolved activation state was found")
     state = json.loads(state_path.read_text(encoding="utf-8"))
     records = state.get("files")
-    if not isinstance(records, list) or len(records) != 3:
+    expected = (
+        (root / RESOLVED_DROPIN_REL, root / BACKUP_REL / RESOLVED_DROPIN_REL),
+        (root / DNSMASQ_CONF_REL, root / BACKUP_REL / DNSMASQ_CONF_REL),
+        (root / SERVICE_REL, root / BACKUP_REL / SERVICE_REL),
+    )
+    if not isinstance(records, list) or len(records) != len(expected):
         raise RuntimeError("systemd-resolved rollback state is invalid")
+    for record, (target, backup) in zip(records, expected):
+        if (
+            not isinstance(record, dict)
+            or record.get("path") != str(target)
+            or record.get("backup") != str(backup)
+            or type(record.get("existed")) is not bool
+        ):
+            raise RuntimeError("systemd-resolved rollback state contains an unexpected path or value")
     if root == Path("/"):
         _run(runner, ["systemctl", "disable", "--now", "focusguard-dnsmasq.service"])
     _restore_records(records)
