@@ -23,12 +23,14 @@ class CommitmentStore(context: Context) {
         require(pin == confirmation) { "The PIN entries do not match." }
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val hash = derive(pin, salt)
-        prefs.edit()
-            .putString(KEY_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
-            .putString(KEY_HASH, Base64.encodeToString(hash, Base64.NO_WRAP))
-            .putInt(KEY_FAILURES, 0)
-            .putLong(KEY_LOCK_UNTIL, 0L)
-            .commit()
+        check(
+            prefs.edit()
+                .putString(KEY_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
+                .putString(KEY_HASH, Base64.encodeToString(hash, Base64.NO_WRAP))
+                .putInt(KEY_FAILURES, 0)
+                .putLong(KEY_LOCK_UNTIL, 0L)
+                .commit()
+        ) { "Could not securely save the accountability PIN. Please try again." }
     }
 
     @Synchronized
