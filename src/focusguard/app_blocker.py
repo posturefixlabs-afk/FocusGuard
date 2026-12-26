@@ -84,31 +84,52 @@ def remove_blocked_app(name: str, *, path: Path = DEFAULT_CONFIG) -> bool:
     return True
 
 
-def terminate_process(pid: int, *, grace_seconds: float = 2.0) -> None:
-    """Terminate a process without risking PID reuse when pidfds are available."""
+def terminate_processes(pids: list[int], *, grace_seconds: float = 2.0) -> None:
+    """Signal all matched processes together, using pidfds to avoid PID reuse."""
+    if not pids:
+        return
     if hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
-        descriptor = os.pidfd_open(pid)
-        try:
-            signal.pidfd_send_signal(descriptor, signal.SIGTERM)
+        descriptors = []
+        for pid in pids:
+            try:
+                descriptor = os.pidfd_open(pid)
+                signal.pidfd_send_signal(descriptor, signal.SIGTERM)
+                descriptors.append(descriptor)
+            except ProcessLookupError:
+                continue
+        if descriptors:
             time.sleep(grace_seconds)
+        for descriptor in descriptors:
             try:
                 signal.pidfd_send_signal(descriptor, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-        finally:
-            os.close(descriptor)
+            finally:
+                os.close(descriptor)
         return
-    os.kill(pid, signal.SIGTERM)
-    time.sleep(grace_seconds)
-    try:
-        os.kill(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+    alive = []
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+            alive.append(pid)
+        except ProcessLookupError:
+            pass
+    if alive:
+        time.sleep(grace_seconds)
+    for pid in alive:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def terminate_process(pid: int, *, grace_seconds: float = 2.0) -> None:
+    terminate_processes([pid], grace_seconds=grace_seconds)
 
 
 def scan_processes(
     config: dict, *, proc_root: Path = Path("/proc"),
-    terminate: Callable[[int], None] = terminate_process,
+    terminate: Callable[[int], None] | None = None,
 ) -> list[tuple[int, str]]:
     target_uid = config.get("target_uid")
     names = set(config.get("process_names", []))
@@ -138,16 +159,20 @@ def scan_processes(
             if matched is None:
                 continue
             pid = int(entry.name)
-            terminate(pid)
             blocked.append((pid, matched))
         except (OSError, ValueError, StopIteration, ProcessLookupError, PermissionError):
             continue
+    if terminate is None:
+        terminate_processes([pid for pid, _ in blocked])
+    else:
+        for pid, _ in blocked:
+            terminate(pid)
     return blocked
 
 
 def run_blocker(
     *, config_path: Path = DEFAULT_CONFIG, proc_root: Path = Path("/proc"),
-    interval_seconds: float = 1.0, terminate: Callable[[int], None] = terminate_process,
+    interval_seconds: float = 1.0, terminate: Callable[[int], None] | None = None,
 ) -> None:
     if interval_seconds < 0.25:
         raise ValueError("process scan interval must be at least 0.25 seconds")
