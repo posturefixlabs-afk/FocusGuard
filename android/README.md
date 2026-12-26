@@ -48,6 +48,8 @@ When enrolled, FocusGuard applies these Android policies:
 - Set FocusGuard as Android Always-on VPN (lockdown remains OFF).
 - Restrict factory reset from Settings and Safe Boot where Android honors
   those restrictions.
+- Restrict Private DNS changes on supported Android versions, debugging
+  features, adding secondary users and switching users.
 
 Device Owner cannot prevent every physical recovery or firmware-reflash route.
 A person with sufficient physical access may still wipe or reflash the phone.
