@@ -124,6 +124,9 @@ def command_watchdog(_: argparse.Namespace) -> int:
     expired = tick_focus(load_policy(), policy_path=CONFIG, state_path=FOCUS_STATE)
     if expired:
         print("Expired focus session ended; previous category settings restored.")
+    if NETWORKMANAGER_STATE.exists() and SYSTEMD_RESOLVED_STATE.exists():
+        print("[WARN] Both DNS backend manifests exist; refusing automatic recovery.")
+        return 1
     if NETWORKMANAGER_STATE.exists() and not SYSTEMD_RESOLVED_STATE.exists():
         print("[INFO] NetworkManager backend active; DNS service recovery is not required by this watchdog.")
         return 0
