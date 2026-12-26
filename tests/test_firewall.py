@@ -7,6 +7,8 @@ import focusguard.firewall as firewall
 def test_dns_rules_block_plain_dns_and_dot_doq_but_allow_loopback():
     rules = firewall.render_nftables_rules()
     firewall.validate_nftables_rules(rules)
+    assert "meta skuid @DNSMASQ_UID@ udp dport 53 accept" in rules
+    assert "meta skuid @DNSMASQ_UID@ tcp dport 53 accept" in rules
     assert "udp dport 53 reject" in rules
     assert "tcp dport 53 reject" in rules
     assert "udp dport 853 reject" in rules
@@ -30,6 +32,7 @@ def test_firewall_service_is_boot_persistent_and_limited():
 def test_activate_firewall_validates_enables_and_records_state(tmp_path, monkeypatch):
     monkeypatch.setattr(firewall.os, "geteuid", lambda: 0)
     monkeypatch.setattr(firewall.shutil, "which", lambda name: "/usr/sbin/nft")
+    monkeypatch.setattr(firewall.pwd, "getpwnam", lambda name: type("Account", (), {"pw_uid": 108})())
     rules = tmp_path / "firewall.nft"
     rules.write_text(firewall.render_nftables_rules())
     state = tmp_path / "state.json"
@@ -55,6 +58,7 @@ def test_activate_firewall_validates_enables_and_records_state(tmp_path, monkeyp
     assert state.exists()
     assert service.exists()
     assert "Managed by FocusGuard" in service.read_text()
+    assert "meta skuid 108 udp dport 53 accept" in rules.read_text()
     assert ["nft", "-c", "-f", str(rules)] in calls
     assert ["systemctl", "enable", "--now", "focusguard-firewall.service"] in calls
 
