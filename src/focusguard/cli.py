@@ -8,6 +8,7 @@ import sys
 
 from .deploy import preflight
 from .runtime import diagnose_active_backend
+from .focus import DEFAULT_STATE as DEFAULT_FOCUS_STATE, focus_status, start_focus, stop_focus, tick_focus
 from .watchdog import install_watchdog, recover_resolved_service, remove_watchdog
 from .dns import DEFAULT_UPSTREAMS
 from .domains import normalize_domain
@@ -22,6 +23,7 @@ HOSTS = Path("/etc/hosts")
 BACKUP = Path("/var/lib/focusguard/hosts.original")
 NETWORKMANAGER_STATE = Path("/var/lib/focusguard/networkmanager-state.json")
 SYSTEMD_RESOLVED_STATE = Path("/var/lib/focusguard/systemd-resolved-state.json")
+FOCUS_STATE = DEFAULT_FOCUS_STATE
 
 
 def load_policy() -> Policy:
@@ -87,6 +89,9 @@ def command_doctor(_: argparse.Namespace) -> int:
 def command_watchdog(_: argparse.Namespace) -> int:
     """Perform conservative service-only recovery for systemd-resolved."""
     require_root()
+    expired = tick_focus(load_policy(), policy_path=CONFIG, state_path=FOCUS_STATE)
+    if expired:
+        print("Expired focus session ended; previous category settings restored.")
     passed, detail = recover_resolved_service(state_path=SYSTEMD_RESOLVED_STATE)
     print(f"[{'OK' if passed else 'WARN'}] {detail}")
     return 0 if passed else 1
@@ -103,6 +108,42 @@ def command_remove_watchdog(_: argparse.Namespace) -> int:
     require_root()
     remove_watchdog()
     print("FocusGuard watchdog timer removed; previous unit files restored where backed up.")
+    return 0
+
+
+def command_focus_start(args: argparse.Namespace) -> int:
+    require_root()
+    state = start_focus(load_policy(), args.minutes, policy_path=CONFIG, state_path=FOCUS_STATE)
+    print(f"Focus session started for {args.minutes} minutes.")
+    print("Social and entertainment categories are temporarily enabled.")
+    print("Automatic expiry requires the FocusGuard watchdog timer; install it with sudo focusguard watchdog-install.")
+    return 0
+
+
+def command_focus_stop(_: argparse.Namespace) -> int:
+    require_root()
+    stopped = stop_focus(load_policy(), policy_path=CONFIG, state_path=FOCUS_STATE)
+    print("Focus session stopped and previous category settings restored." if stopped else "No active focus session.")
+    return 0
+
+
+def command_focus_status(_: argparse.Namespace) -> int:
+    state = focus_status(state_path=FOCUS_STATE)
+    if state is None:
+        print("No focus session recorded.")
+        return 0
+    if not state["active"]:
+        print("Focus session expired; run 'sudo focusguard focus-tick' or install the watchdog timer.")
+        return 1
+    minutes, seconds = divmod(state["remaining_seconds"], 60)
+    print(f"Focus session active: {minutes}m {seconds}s remaining.")
+    return 0
+
+
+def command_focus_tick(_: argparse.Namespace) -> int:
+    require_root()
+    expired = tick_focus(load_policy(), policy_path=CONFIG, state_path=FOCUS_STATE)
+    print("Expired focus session ended and previous settings restored." if expired else "No expired focus session.")
     return 0
 
 
@@ -190,7 +231,11 @@ def build_parser() -> argparse.ArgumentParser:
         ("init", command_init, "create the system policy"),
         ("status", command_status, "show current protection status"),
         ("doctor", command_doctor, "run read-only live protection diagnostics"),
-        ("watchdog", command_watchdog, "recover an inactive dedicated DNS service"),
+        ("watchdog", command_watchdog, "recover an inactive dedicated DNS service and expire focus sessions"),
+        ("focus-start", command_focus_start, "start a timed focus session"),
+        ("focus-stop", command_focus_stop, "stop a focus session and restore previous categories"),
+        ("focus-status", command_focus_status, "show the timed focus session"),
+        ("focus-tick", command_focus_tick, "expire and restore an elapsed focus session"),
         ("watchdog-install", command_install_watchdog, "install the periodic DNS recovery timer"),
         ("watchdog-remove", command_remove_watchdog, "remove the periodic DNS recovery timer"),
         ("add", command_add, "add a domain to a category"),
@@ -204,6 +249,8 @@ def build_parser() -> argparse.ArgumentParser:
     ]
     for name, handler, help_text in commands:
         command = sub.add_parser(name, help=help_text)
+        if name == "focus-start":
+            command.add_argument("minutes", type=int)
         if name == "resolved-activate":
             command.add_argument("--upstream", action="append", metavar="IP", help="explicit upstream DNS server (repeatable; defaults to Cloudflare 1.1.1.1 and 1.0.0.1)")
         if name == "add":
