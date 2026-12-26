@@ -90,3 +90,21 @@ No local program can promise zero bypass when a device owner retains unrestricte
 Automated CI validates code paths in GitHub's Ubuntu runner. It does not prove compatibility with this particular Linux Mint installation, the machine's active resolver, browser package formats, live firewall or real blocklist coverage. Phase 1 is not accepted until the consolidated integration procedure passes on the target machine.
 
 See [the Linux security model](docs/linux-phase1-security-model.md) for the protection layers, limitations and acceptance evidence.
+
+
+## Activate on a systemd-resolved host
+
+If /etc/resolv.conf points to the systemd-resolved stub at 127.0.0.53, use the separate backend below rather than network-activate. The backend installs a dedicated FocusGuard dnsmasq service and a resolved drop-in; it does not replace /etc/resolv.conf or change NetworkManager's DNS plugin.
+
+```bash
+sudo focusguard resolved-activate
+sudo focusguard resolved-rollback
+```
+
+The default upstream DNS servers are Cloudflare (1.1.1.1 and 1.0.0.1). You can specify another provider with repeatable options, for example:
+
+```bash
+sudo focusguard resolved-activate --upstream 9.9.9.9 --upstream 149.112.112.112
+```
+
+The backend refuses existing explicit global DNS/routing directives, backs up its target files, validates dnsmasq configuration, and verifies a blocked lookup before reporting success. It currently uses static upstream IPs and will not automatically follow DHCP-advertised DNS changes. It has not yet passed live integration tests on the target machine; do not activate until local automated tests pass and the live acceptance procedure is ready. See the security model for exact limitations.
