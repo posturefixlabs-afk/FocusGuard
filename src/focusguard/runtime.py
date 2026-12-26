@@ -67,6 +67,29 @@ def diagnose_networkmanager(
     return checks
 
 
+def recover_networkmanager(
+    policy: Policy, *, state_path: Path, runner: Callable = subprocess.run
+) -> tuple[bool, str]:
+    """Reload NetworkManager DNS configuration only when read-only checks fail."""
+    checks = diagnose_networkmanager(policy, state_path=state_path, runner=runner)
+    if not state_path.exists():
+        return False, "NetworkManager activation manifest is missing"
+    if all(passed for _, passed, _ in checks):
+        return True, "NetworkManager DNS is healthy; no recovery action was needed"
+    try:
+        runner(
+            ["nmcli", "general", "reload"], check=True,
+            capture_output=True, text=True, timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"NetworkManager configuration reload failed: {exc}"
+    refreshed = diagnose_networkmanager(policy, state_path=state_path, runner=runner)
+    failures = [f"{name}: {detail}" for name, passed, detail in refreshed if not passed]
+    if failures:
+        return False, "NetworkManager DNS remains unhealthy after a safe configuration reload: " + "; ".join(failures)
+    return True, "NetworkManager DNS recovered after a configuration reload"
+
+
 def diagnose_active_backend(
     policy: Policy, *, networkmanager_state: Path, resolved_state: Path,
     runner: Callable = subprocess.run,
