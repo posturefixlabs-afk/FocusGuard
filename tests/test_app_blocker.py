@@ -73,7 +73,7 @@ def test_install_and_remove_app_blocker_service(tmp_path, monkeypatch):
     def runner(args, **kwargs):
         calls.append(args)
         return CompletedProcess(args, 0, "", "")
-    blocker.install_app_blocker("/usr/bin/focusguard", service_path=service, runner=runner)
+    blocker.install_app_blocker("/usr/bin/focusguard", service_path=service, config_path=blocker.DEFAULT_CONFIG, runner=runner)
     assert "Managed by FocusGuard" in service.read_text()
     assert calls[-1] == ["systemctl", "enable", "--now", "focusguard-app-blocker.service"]
     blocker.remove_app_blocker(service_path=service, runner=runner)
@@ -90,5 +90,5 @@ def test_install_refuses_unmanaged_app_blocker_unit(tmp_path, monkeypatch):
     service = tmp_path / "focusguard-app-blocker.service"
     service.write_text("unmanaged")
     with pytest.raises(RuntimeError, match="unmanaged"):
-        blocker.install_app_blocker("/usr/bin/focusguard", service_path=service)
+        blocker.install_app_blocker("/usr/bin/focusguard", service_path=service, config_path=blocker.DEFAULT_CONFIG)
     assert service.read_text() == "unmanaged"
