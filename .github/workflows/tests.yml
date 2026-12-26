@@ -25,6 +25,11 @@ jobs:
 
   android-build:
     runs-on: ubuntu-latest
+    env:
+      FOCUSGUARD_KEYSTORE_B64: ${{ secrets.FOCUSGUARD_KEYSTORE_B64 }}
+      FOCUSGUARD_STORE_PASSWORD: ${{ secrets.FOCUSGUARD_STORE_PASSWORD }}
+      FOCUSGUARD_KEY_ALIAS: ${{ secrets.FOCUSGUARD_KEY_ALIAS }}
+      FOCUSGUARD_KEY_PASSWORD: ${{ secrets.FOCUSGUARD_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,4 +55,17 @@ jobs:
         with:
           name: focusguard-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Build stable-signed release APK when signing secrets are configured
+        if: ${{ env.FOCUSGUARD_KEYSTORE_B64 != '' }}
+        run: |
+          echo "$FOCUSGUARD_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/focusguard-release.jks"
+          export FOCUSGUARD_KEYSTORE_PATH="$RUNNER_TEMP/focusguard-release.jks"
+          gradle --no-daemon -p android :app:assembleRelease
+      - name: Publish stable-signed release APK
+        if: ${{ env.FOCUSGUARD_KEYSTORE_B64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: focusguard-android-release
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
