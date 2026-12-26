@@ -16,6 +16,9 @@ object DeviceOwnerPolicy {
      */
     fun apply(context: Context): String {
         val manager = context.getSystemService(DevicePolicyManager::class.java)
+        check(BuildConfig.BUILD_TYPE == "release") {
+            "Device Owner enrollment is disabled in debug builds. Install the consistently signed release APK first."
+        }
         check(manager.isDeviceOwnerApp(context.packageName)) {
             "FocusGuard is not enrolled as Device Owner. Follow the enrollment instructions first."
         }
@@ -24,6 +27,8 @@ object DeviceOwnerPolicy {
         manager.addUserRestriction(admin, UserManager.DISALLOW_APPS_CONTROL)
         manager.addUserRestriction(admin, UserManager.DISALLOW_UNINSTALL_APPS)
         manager.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_VPN)
+        manager.addUserRestriction(admin, UserManager.DISALLOW_FACTORY_RESET)
+        manager.addUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
         manager.setAlwaysOnVpnPackage(admin, context.packageName, false)
         return "Device Owner active • uninstall restricted • VPN always-on • VPN lockdown OFF"
     }
