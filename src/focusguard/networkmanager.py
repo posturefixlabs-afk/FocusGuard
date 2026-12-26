@@ -105,7 +105,7 @@ def activate_networkmanager(
     state_path = root / STATE_REL
     targets = (
         (etc / NM_CONF_REL.relative_to("etc"), render_nm_config()),
-        (etc / DNS_CONF_REL.relative_to("etc"), render_nm_dnsmasq_config(policy.effective_domains())),
+        (etc / DNS_CONF_REL.relative_to("etc"), render_nm_dnsmasq_config(effective_domains)),
     )
     records: list[dict] = []
     try:
@@ -118,12 +118,14 @@ def activate_networkmanager(
         if root == Path("/"):
             runner(["nmcli", "general", "reload"], check=True, capture_output=True, text=True)
             runner(["systemctl", "restart", "NetworkManager"], check=True, capture_output=True, text=True)
-            result = runner(
-                ["nmcli", "-g", "IP4.DNS,IP6.DNS", "device", "show"],
-                check=True, capture_output=True, text=True,
-            )
-            if "127.0.0.1" not in result.stdout and "::1" not in result.stdout:
-                raise RuntimeError("NetworkManager did not report the local FocusGuard DNS resolver")
+            resolv_conf = Path("/etc/resolv.conf").read_text(encoding="utf-8")
+            nameservers = {
+                line.split()[1]
+                for line in resolv_conf.splitlines()
+                if line.strip().startswith("nameserver ") and len(line.split()) >= 2
+            }
+            if not ({"127.0.0.1", "::1"} & nameservers):
+                raise RuntimeError("system resolver is not pointing at NetworkManager's local DNS proxy")
     except Exception:
         _restore_records(records)
         if root == Path("/"):
