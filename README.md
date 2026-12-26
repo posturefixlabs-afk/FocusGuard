@@ -130,9 +130,11 @@ The nftables rules only restrict conventional outbound TCP/UDP DNS on port 53. T
 ## Optional application blocking
 
 The Linux app blocker can terminate selected processes owned by one non-root
-desktop account. It does not kill system services or processes belonging to
-other users. Choose process names carefully; do not block shells, terminals or
-essential desktop components.
+desktop account. It matches the Linux process `comm` field (1–15 characters),
+not executable paths; inspect a process with `ps -o comm= -p PID` before
+adding it. It does not kill system services or processes belonging to other
+users. Choose names carefully; do not block shells, terminals or essential
+desktop components.
 
 ```bash
 sudo focusguard app-block-add firefox
