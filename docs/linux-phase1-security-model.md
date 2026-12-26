@@ -3,21 +3,50 @@
 ## Protection layers
 
 1. Validated policy and locally reviewed SHA-256-verified domain feeds.
-2. NetworkManager dnsmasq plugin integration for local DNS filtering, with pre-activation backups, resolver verification, a blocked-domain lookup check and automatic rollback on failure.
-3. Reversible hosts-file filtering that preserves unmanaged entries.
-4. Firefox and Chromium managed-policy generation to disable supported browser DoH paths.
-5. Reviewable nftables rules for conventional outbound TCP/UDP DNS on port 53.
-6. Atomic configuration writes and explicit rollback state.
+2. NetworkManager dnsmasq plugin integration for compatible resolver configurations.
+3. A separate systemd-resolved backend for hosts using the 127.0.0.53 stub.
+4. Reversible hosts-file filtering that preserves unmanaged entries.
+5. Firefox and Chromium managed-policy generation to disable supported browser DoH paths.
+6. Reviewable nftables rules for conventional outbound TCP/UDP DNS on port 53.
+7. Atomic configuration writes, first-original backups and explicit rollback state.
 
-## NetworkManager activation
+## DNS integration selection
+
+Do not activate both DNS backends together.
+
+### NetworkManager backend
 
 FocusGuard uses NetworkManager's dnsmasq plugin rather than replacing /etc/resolv.conf directly or running a competing standalone dnsmasq service. It writes:
 - /etc/NetworkManager/conf.d/90-focusguard-dns.conf
 - /etc/NetworkManager/dnsmasq.d/focusguard.conf
 
-Before writing, it rejects conflicting DNS plugin settings in NetworkManager configuration. It stores first-original backups and a rollback manifest under /var/lib/focusguard. After restarting NetworkManager it verifies that /etc/resolv.conf points to the local DNS proxy and that one configured blocked domain resolves to 0.0.0.0. Failure triggers restoration and a best-effort NetworkManager restart with the old configuration.
+Before writing, it rejects conflicting DNS plugin settings in NetworkManager configuration. It stores first-original backups and a rollback manifest under /var/lib/focusguard. After restarting NetworkManager it verifies the local resolver and a configured blocked-domain lookup. Failure triggers restoration and a best-effort NetworkManager restart with the old configuration.
 
-The integration is deliberately explicit; merely installing FocusGuard does not restart networking. If a system uses a resolver layout that does not cooperate with NetworkManager's dnsmasq plugin, activation should fail and roll back rather than silently replace the resolver.
+This integration is deliberately explicit. If a system uses a resolver layout that does not cooperate with NetworkManager's dnsmasq plugin, activation should fail and roll back rather than silently replace the resolver.
+
+### systemd-resolved backend
+
+On systems using the systemd-resolved stub at 127.0.0.53, use this separate backend rather than the NetworkManager dnsmasq-plugin activation command. It installs:
+- /etc/systemd/resolved.conf.d/99-focusguard.conf, routing the catch-all DNS route to 127.0.0.1 while retaining the 127.0.0.53 stub listener.
+- /etc/focusguard/dnsmasq-resolved.conf, a dedicated loopback-only dnsmasq configuration with explicit upstream servers and block rules.
+- /etc/systemd/system/focusguard-dnsmasq.service, a dedicated service independent of NetworkManager's dnsmasq plugin.
+
+The default upstreams are Cloudflare DNS (1.1.1.1 and 1.0.0.1). Choose different upstream IPs explicitly with repeated --upstream options if desired. The dnsmasq configuration uses no-resolv and rejects loopback upstreams so it cannot forward back into systemd-resolved. Existing explicit global DNS or routing directives in resolved.conf and its drop-ins cause activation to refuse rather than silently override them.
+
+Activation backs up first-original versions, validates the dnsmasq configuration, starts the dedicated service, restarts systemd-resolved, and verifies both A and AAAA blocking answers for a configured blocked domain. Rollback disables the dedicated service first, restores the files, reloads systemd units and restarts systemd-resolved. The backend refuses unmanaged files at its target paths, rejects target symlinks and refuses duplicate activation until rollback.
+
+The default upstream IPs are static; the backend does not automatically follow DNS servers advertised by DHCP. A change in the network's upstream DNS therefore requires an explicit configuration update and reactivation.
+
+Commands:
+```bash
+sudo focusguard resolved-activate
+sudo focusguard resolved-rollback
+```
+
+For another upstream:
+```bash
+sudo focusguard resolved-activate --upstream 9.9.9.9 --upstream 149.112.112.112
+```
 
 ## Feed trust
 
@@ -35,29 +64,6 @@ These layers are defence in depth, not a claim of absolute bypass resistance. Ad
 
 ## Acceptance evidence
 
-Automated tests prove deterministic rendering, policy validation, feed integrity checks and transactional file rollback logic. They do not prove live DNS interception, NetworkManager compatibility on a particular Linux Mint installation, browser policy pickup, firewall persistence, real-world feed coverage or resistance to VPN/DoH bypass. Those require real-device integration tests on the target distribution.
+Automated CI validates deterministic feed generation, policy validation, rendering and rollback logic. On 2026-12-26, the systemd-resolved backend was also activated and rolled back on the target Linux Mint machine. During activation, a configured test domain returned 0.0.0.0 for A and :: for AAAA; example.com resolved normally and outbound IP connectivity remained available. After rollback, the dnsmasq service was inactive, the global DNS override was removed, Wi-Fi DNS returned to 192.168.18.1, and the test domain no longer resolved.
 
-
-## systemd-resolved backend (separate implementation)
-
-On systems using the systemd-resolved stub at 127.0.0.53, FocusGuard has a separate backend; do not use the NetworkManager dnsmasq-plugin activation command. The backend installs:
-- /etc/systemd/resolved.conf.d/99-focusguard.conf, routing the catch-all DNS route to 127.0.0.1 while retaining the 127.0.0.53 stub listener.
-- /etc/focusguard/dnsmasq-resolved.conf, a dedicated loopback-only dnsmasq configuration with explicit upstream servers and block rules.
-- /etc/systemd/system/focusguard-dnsmasq.service, a dedicated service independent of NetworkManager's dnsmasq plugin.
-
-The default upstreams are Cloudflare DNS (1.1.1.1 and 1.0.0.1). Choose different upstream IPs explicitly with repeated --upstream options if desired. The dnsmasq configuration uses no-resolv and rejects loopback upstreams so it cannot forward back into systemd-resolved. Existing explicit global DNS or routing directives in resolved.conf and its drop-ins cause activation to refuse rather than silently override them.
-
-Activation backs up the first original versions, validates the dnsmasq configuration, starts the dedicated service, restarts systemd-resolved, and checks a configured blocked domain through resolvectl. Rollback disables the dedicated service, restores the files, reloads systemd units and restarts systemd-resolved. The backend refuses unmanaged files at its target paths and refuses duplicate activation until rollback.
-
-Commands:
-```bash
-sudo focusguard resolved-activate
-sudo focusguard resolved-rollback
-```
-
-For another upstream:
-```bash
-sudo focusguard resolved-activate --upstream 9.9.9.9 --upstream 149.112.112.112
-```
-
-This backend is implemented and covered by isolated tests, but has not yet been exercised on the target Linux Mint machine. Do not activate it until local tests pass and the live acceptance procedure is reviewed. In particular, test normal permitted lookups, blocked lookups, reboot persistence, network reconnection, service failure recovery and rollback with the machine's actual resolver configuration. A static upstream choice will not automatically follow changes to DNS servers advertised by DHCP. This remains a known limitation to resolve or explicitly accept before Phase 1 acceptance.
+This proves one live activation/rollback cycle on that machine. It does not yet prove reboot persistence, recovery after network reconnection, browser policy pickup, firewall persistence or resistance to DoH/VPN bypass. Record those as remaining acceptance checks rather than implying they passed.
