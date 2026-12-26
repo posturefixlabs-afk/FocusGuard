@@ -92,6 +92,9 @@ def rollback_reviewed_configs(*, root: Path = Path("/")) -> None:
     if os.geteuid() != 0:
         raise PermissionError("configuration rollback requires root")
     state_path = root / "var/lib/focusguard/config-deployment-state.json"
+    firewall_state = root / "var/lib/focusguard/firewall-state.json"
+    if firewall_state.exists():
+        raise RuntimeError("roll back the active FocusGuard firewall before rolling back generated configuration files")
     if not state_path.exists():
         raise FileNotFoundError("no FocusGuard configuration deployment state was found")
     try:
