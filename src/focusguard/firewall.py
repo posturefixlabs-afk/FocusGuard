@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import pwd
 import shutil
 import subprocess
 from typing import Callable
@@ -72,6 +73,8 @@ def validate_nftables_rules(text: str) -> None:
         raise ValueError("unbalanced nftables braces")
     if "dport 53" not in text or "dport 853" not in text:
         raise ValueError("DNS and encrypted DNS restrictions are required")
+    if "meta skuid @DNSMASQ_UID@" not in text and "meta skuid " not in text:
+        raise ValueError("the dedicated dnsmasq service must be allowed to reach upstream DNS")
 
 
 def activate_firewall(
@@ -90,8 +93,17 @@ def activate_firewall(
         raise RuntimeError("refusing to use symlinks for firewall rules, state, service or backup paths")
     if not rules_path.exists():
         raise FileNotFoundError(f"reviewable firewall rules are missing: {rules_path}")
-    rules = rules_path.read_text(encoding="utf-8")
+    rules_template = rules_path.read_text(encoding="utf-8")
+    validate_nftables_rules(rules_template)
+    try:
+        dnsmasq_uid = pwd.getpwnam("dnsmasq").pw_uid
+    except KeyError as exc:
+        raise RuntimeError("the dedicated dnsmasq system account is required for safe firewall DNS forwarding") from exc
+    if dnsmasq_uid == 0:
+        raise RuntimeError("refusing to allow upstream DNS from the root account")
+    rules = rules_template.replace("@DNSMASQ_UID@", str(dnsmasq_uid))
     validate_nftables_rules(rules)
+    atomic_write(rules_path, rules)
     existing = runner(
         ["nft", "list", "table", "inet", "focusguard"],
         check=False, capture_output=True, text=True, timeout=8,
@@ -128,6 +140,7 @@ def activate_firewall(
         }
         atomic_write(state_path, json.dumps(state, indent=2) + "\n")
     except Exception:
+        atomic_write(rules_path, rules_template)
         runner(["systemctl", "disable", "--now", "focusguard-firewall.service"],
                check=False, capture_output=True, text=True, timeout=15)
         runner(["nft", "delete", "table", "inet", "focusguard"],
