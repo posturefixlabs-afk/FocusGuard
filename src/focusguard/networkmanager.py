@@ -140,14 +140,24 @@ def activate_networkmanager(
             )
             if query.returncode != 0 or "0.0.0.0" not in query.stdout:
                 raise RuntimeError(f"DNS filtering verification failed for {test_domain}")
-    except Exception:
-        _restore_records(records)
+    except Exception as activation_error:
+        try:
+            _restore_records(records)
+        except Exception as rollback_error:
+            raise RuntimeError(
+                f"NetworkManager activation failed ({activation_error}); "
+                f"configuration rollback also failed ({rollback_error}). "
+                "Do not retry activation until the resolver configuration is inspected."
+            ) from rollback_error
         if root == Path("/"):
             try:
                 runner(["nmcli", "general", "reload"], check=True, capture_output=True, text=True)
                 runner(["systemctl", "restart", "NetworkManager"], check=True, capture_output=True, text=True)
-            except Exception:
-                pass
+            except Exception as restart_error:
+                raise RuntimeError(
+                    f"NetworkManager activation failed ({activation_error}); original files were restored, "
+                    f"but restarting NetworkManager with them failed ({restart_error})."
+                ) from restart_error
         state_path.unlink(missing_ok=True)
         raise
 
