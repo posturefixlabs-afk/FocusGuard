@@ -12,6 +12,21 @@ from .policy import Policy
 from .systemd_resolved import DNSMASQ_CONF_REL, STATE_REL as RESOLVED_STATE_REL, render_dnsmasq_config
 
 
+def _resolved_reports_blocked(result: subprocess.CompletedProcess, expected_address: str) -> bool:
+    """Accept a sinkhole address or systemd-resolved's equivalent NODATA result.
+
+    systemd-resolved may suppress dnsmasq's 0.0.0.0/:: sinkhole records and
+    report that the requested RR type is absent. That is still fail-closed:
+    the client receives no address with which to connect. Other resolver
+    errors must remain failures so an unavailable or misrouted resolver cannot
+    be mistaken for successful enforcement.
+    """
+    if result.returncode == 0:
+        return expected_address in (result.stdout or "")
+    detail = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
+    return "does not have any rr of the requested type" in detail
+
+
 def apply_active_policy(
     policy: Policy, *, networkmanager_state: Path = Path("/var/lib/focusguard/networkmanager-state.json"),
     resolved_state: Path = Path("/var/lib/focusguard/systemd-resolved-state.json"),
@@ -43,10 +58,18 @@ def apply_active_policy(
                 runner(["systemctl", "restart", "focusguard-dnsmasq.service"], check=True,
                        capture_output=True, text=True, timeout=20)
                 test_domain = sorted(domains)[0]
-                result = runner(["resolvectl", "query", "--type=A", test_domain], check=False,
-                                capture_output=True, text=True, timeout=8)
-                if result.returncode != 0 or "0.0.0.0" not in result.stdout:
-                    raise RuntimeError(f"policy verification failed for {test_domain}")
+                # Verify both address families. systemd-resolved can translate
+                # dnsmasq's 0.0.0.0/:: sinkhole records into an explicit NODATA
+                # response ("does not have any RR..."), which is also fail-closed.
+                for record_type, expected_address in (("A", "0.0.0.0"), ("AAAA", "::")):
+                    result = runner(
+                        ["resolvectl", "query", f"--type={record_type}", test_domain],
+                        check=False, capture_output=True, text=True, timeout=8,
+                    )
+                    if not _resolved_reports_blocked(result, expected_address):
+                        raise RuntimeError(
+                            f"policy verification failed for {test_domain} ({record_type})"
+                        )
         except Exception:
             atomic_write(target, previous)
             if manage_system:
