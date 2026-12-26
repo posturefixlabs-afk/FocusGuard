@@ -17,6 +17,7 @@ from .focus import DEFAULT_STATE, focus_status, start_focus, stop_focus
 from .app_blocker import DEFAULT_CONFIG as APP_BLOCK_CONFIG, add_blocked_app, load_app_config, remove_blocked_app
 from .hosts import atomic_write
 from .policy import Policy
+from .domains import normalize_domain
 from .runtime import diagnose_active_backend
 
 DASHBOARD_TOKEN = Path("/var/lib/focusguard/dashboard.token")
@@ -38,6 +39,7 @@ input{min-width:0;flex:1}.status{font-family:ui-monospace,monospace;white-space:
 <section class="panel"><h2>Blocking categories</h2><p>Adult protection is mandatory and cannot be disabled.</p><div class="row"><label><input type="checkbox" id="social"> Social sites</label><label><input type="checkbox" id="entertainment"> Entertainment</label><button id="save">Apply categories</button></div></section>
 <section class="panel"><h2>Focus session</h2><div class="row"><input id="minutes" type="number" min="5" max="480" value="50"><button id="start">Start focus</button><button id="stop">Stop focus</button></div><small>Starting focus temporarily enables social and entertainment blocking. Automatic expiry needs the watchdog timer.</small></section>
 <section class="panel"><h2>Application blocking</h2><div class="row"><input id="appName" placeholder="Process name, e.g. vlc"><button id="addApp">Block app</button><button id="removeApp">Unblock app</button></div><small>Requires the Linux application-blocker service to be installed. Changes reload automatically.</small></section>
+<section class="panel"><h2>Custom blocked domains</h2><div class="row"><input id="domainName" placeholder="example.com"><button id="addDomain">Add domain</button><button id="removeDomain">Remove domain</button></div></section>
 <script>
 const $=id=>document.getElementById(id);let token=sessionStorage.getItem("fg-token")||"";
 $("token").value=token;
@@ -50,6 +52,8 @@ $("start").onclick=async()=>{try{await api("/api/focus/start","POST",{minutes:Nu
 $("stop").onclick=async()=>{try{await api("/api/focus/stop","POST",{});await refresh()}catch(e){alert(e.message)}};
 $("addApp").onclick=async()=>{try{await api("/api/apps","POST",{action:"add",process:$("appName").value.trim()});await refresh()}catch(e){alert(e.message)}};
 $("removeApp").onclick=async()=>{try{await api("/api/apps","POST",{action:"remove",process:$("appName").value.trim()});await refresh()}catch(e){alert(e.message)}};
+$("addDomain").onclick=async()=>{try{await api("/api/domains","POST",{action:"add",domain:$("domainName").value.trim()});await refresh()}catch(e){alert(e.message)}};
+$("removeDomain").onclick=async()=>{try{await api("/api/domains","POST",{action:"remove",domain:$("domainName").value.trim()});await refresh()}catch(e){alert(e.message)}};
 if(token)refresh();
 </script></body></html>"""
 
@@ -151,6 +155,7 @@ def create_dashboard_server(
                     "enabled_categories": sorted(policy.enabled_categories),
                     "domain_counts": {key: len(value) for key, value in policy.categories.items()},
                     "custom_domain_count": len(policy.custom_domains),
+                    "custom_domains": sorted(policy.custom_domains),
                     "focus_session": session,
                     "application_blocklist": load_app_config(APP_BLOCK_CONFIG),
                 })
@@ -197,6 +202,40 @@ def create_dashboard_server(
                             pass
                         raise
                     self._json(200, {"ok": True, "enabled_categories": sorted(policy.enabled_categories)})
+                    return
+                if path == "/api/domains":
+                    domain = data.get("domain")
+                    action = data.get("action")
+                    if not isinstance(domain, str):
+                        raise ValueError("domain must be a string")
+                    normalized = normalize_domain(domain)
+                    previous = policy.to_dict()
+                    if action == "add":
+                        policy.custom_domains.add(normalized)
+                    elif action == "remove":
+                        policy.custom_domains.discard(normalized)
+                    else:
+                        raise ValueError("domain action must be add or remove")
+                    try:
+                        policy.save(policy_path)
+                        if apply:
+                            apply(policy)
+                        else:
+                            from .enforcement import apply_active_policy
+                            apply_active_policy(policy)
+                    except Exception:
+                        restored = Policy.from_dict(previous)
+                        restored.save(policy_path)
+                        try:
+                            if apply:
+                                apply(restored)
+                            else:
+                                from .enforcement import apply_active_policy
+                                apply_active_policy(restored)
+                        except Exception:
+                            pass
+                        raise
+                    self._json(200, {"ok": True, "custom_domains": sorted(policy.custom_domains)})
                     return
                 if path == "/api/apps":
                     config = load_app_config(APP_BLOCK_CONFIG)
