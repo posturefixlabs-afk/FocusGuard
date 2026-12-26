@@ -1,0 +1,110 @@
+"""Command-line interface for the Linux MVP."""
+
+from __future__ import annotations
+import argparse
+import os
+from pathlib import Path
+import sys
+
+from .domains import normalize_domain
+from .hosts import BEGIN, apply_hosts, rollback_hosts
+from .policy import Policy, default_policy
+
+CONFIG = Path("/etc/focusguard/policy.json")
+HOSTS = Path("/etc/hosts")
+BACKUP = Path("/var/lib/focusguard/hosts.original")
+
+
+def load_policy() -> Policy:
+    return Policy.load(CONFIG) if CONFIG.exists() else default_policy()
+
+
+def require_root() -> None:
+    if os.geteuid() != 0:
+        raise PermissionError("this command changes system protection; run it with sudo")
+
+
+def command_init(_: argparse.Namespace) -> int:
+    require_root()
+    if CONFIG.exists():
+        print(f"Policy already exists: {CONFIG}")
+        return 0
+    default_policy().save(CONFIG)
+    print(f"Created policy: {CONFIG}")
+    print("Adult category is mandatory. Add reviewed domain lists before applying.")
+    return 0
+
+
+def command_status(_: argparse.Namespace) -> int:
+    policy = load_policy()
+    hosts_text = HOSTS.read_text(encoding="utf-8")
+    print("FocusGuard Linux status")
+    print(f"Policy: {CONFIG} ({'present' if CONFIG.exists() else 'defaults in use'})")
+    print(f"Managed hosts block: {'present' if BEGIN in hosts_text else 'not installed'}")
+    print(f"Mandatory adult domains configured: {len(policy.categories.get('adult', set()))}")
+    print(f"Effective blocked domains: {len(policy.effective_domains())}")
+    print("Warning: hosts-based filtering alone does not defeat every DoH, VPN, proxy or administrator bypass.")
+    return 0
+
+
+def command_add(args: argparse.Namespace) -> int:
+    require_root()
+    policy = load_policy()
+    domain = normalize_domain(args.domain)
+    if args.category == "custom":
+        policy.custom_domains.add(domain)
+    else:
+        policy.categories.setdefault(args.category, set()).add(domain)
+        policy.enabled_categories.add(args.category)
+    policy.save(CONFIG)
+    print(f"Added {domain} to {args.category}. Run 'sudo focusguard apply' to enforce.")
+    return 0
+
+
+def command_apply(_: argparse.Namespace) -> int:
+    require_root()
+    policy = load_policy()
+    apply_hosts(HOSTS, BACKUP, policy.effective_domains())
+    print(f"Applied {len(policy.effective_domains())} domains to {HOSTS}")
+    print(f"Original hosts file backup: {BACKUP}")
+    return 0
+
+
+def command_rollback(_: argparse.Namespace) -> int:
+    require_root()
+    rollback_hosts(HOSTS, BACKUP)
+    print("Restored the original hosts file.")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="focusguard", description="Linux website-blocking engine")
+    sub = parser.add_subparsers(dest="command", required=True)
+    commands = [
+        ("init", command_init, "create the system policy"),
+        ("status", command_status, "show current protection status"),
+        ("add", command_add, "add a domain to a category"),
+        ("apply", command_apply, "apply the policy to /etc/hosts"),
+        ("rollback", command_rollback, "restore the original /etc/hosts backup"),
+    ]
+    for name, handler, help_text in commands:
+        command = sub.add_parser(name, help=help_text)
+        if name == "add":
+            command.add_argument("domain")
+            command.add_argument("--category", default="custom", choices=["custom", "adult", "social", "entertainment"])
+        command.set_defaults(handler=handler)
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    try:
+        result = args.handler(args)
+    except (OSError, ValueError, PermissionError) as exc:
+        print(f"FocusGuard: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    raise SystemExit(result)
+
+
+if __name__ == "__main__":
+    main()
