@@ -124,6 +124,12 @@ def command_watchdog(_: argparse.Namespace) -> int:
     expired = tick_focus(load_policy(), policy_path=CONFIG, state_path=FOCUS_STATE)
     if expired:
         print("Expired focus session ended; previous category settings restored.")
+    if NETWORKMANAGER_STATE.exists() and not SYSTEMD_RESOLVED_STATE.exists():
+        print("[INFO] NetworkManager backend active; DNS service recovery is not required by this watchdog.")
+        return 0
+    if not SYSTEMD_RESOLVED_STATE.exists():
+        print("[WARN] No systemd-resolved activation manifest; run 'focusguard doctor'.")
+        return 1
     passed, detail = recover_resolved_service(state_path=SYSTEMD_RESOLVED_STATE)
     print(f"[{'OK' if passed else 'WARN'}] {detail}")
     return 0 if passed else 1
