@@ -8,7 +8,7 @@ import sys
 
 from .domains import normalize_domain
 from .hosts import BEGIN, apply_hosts, rollback_hosts
-from .policy import Policy, default_policy
+from .policy import Policy, default_policy\nfrom .networkmanager import activate_networkmanager, rollback_networkmanager
 
 CONFIG = Path("/etc/focusguard/policy.json")
 HOSTS = Path("/etc/hosts")
@@ -85,7 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("status", command_status, "show current protection status"),
         ("add", command_add, "add a domain to a category"),
         ("apply", command_apply, "apply the policy to /etc/hosts"),
-        ("rollback", command_rollback, "restore the original /etc/hosts backup"),
+        ("rollback", command_rollback, "restore the original /etc/hosts backup"),\n        ("network-activate", command_network_activate, "activate NetworkManager DNS filtering with automatic failure rollback"),\n        ("network-rollback", command_network_rollback, "restore the previous NetworkManager DNS configuration"),
     ]
     for name, handler, help_text in commands:
         command = sub.add_parser(name, help=help_text)
