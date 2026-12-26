@@ -3,6 +3,7 @@
 from __future__ import annotations
 import argparse
 import os
+import pwd
 import shutil
 from pathlib import Path
 import sys
@@ -13,6 +14,7 @@ from .runtime import diagnose_active_backend
 from .focus import DEFAULT_STATE as DEFAULT_FOCUS_STATE, focus_status, start_focus, stop_focus, tick_focus
 from .scheduler import DEFAULT_SCHEDULES, add_schedule, list_schedules, remove_schedule, tick_schedules
 from .dashboard import create_dashboard_certificate, serve_dashboard
+from .app_blocker import (add_blocked_app, install_app_blocker, load_app_config, remove_app_blocker, remove_blocked_app, run_blocker)
 from .watchdog import install_watchdog, recover_resolved_service, remove_watchdog
 from .dns import DEFAULT_UPSTREAMS
 from .domains import normalize_domain
@@ -129,12 +131,7 @@ def command_watchdog(_: argparse.Namespace) -> int:
 
 def command_install_watchdog(_: argparse.Namespace) -> int:
     require_root()
-    candidate = shutil.which(sys.argv[0]) or shutil.which("focusguard")
-    if candidate is None and Path(sys.argv[0]).exists():
-        candidate = str(Path(sys.argv[0]).resolve())
-    if candidate is None:
-        raise RuntimeError("cannot locate the FocusGuard executable for the systemd watchdog")
-    install_watchdog(executable=str(Path(candidate).resolve()))
+    install_watchdog(executable=_focusguard_executable())
     print("FocusGuard watchdog timer installed and enabled (checks every minute).")
     return 0
 
@@ -143,6 +140,62 @@ def command_remove_watchdog(_: argparse.Namespace) -> int:
     require_root()
     remove_watchdog()
     print("FocusGuard watchdog timer removed; previous unit files restored where backed up.")
+    return 0
+
+
+def _focusguard_executable() -> str:
+    candidate = shutil.which(sys.argv[0]) or shutil.which("focusguard")
+    if candidate is None and Path(sys.argv[0]).exists():
+        candidate = str(Path(sys.argv[0]).resolve())
+    if candidate is None:
+        raise RuntimeError("cannot locate the FocusGuard executable for the systemd service")
+    return str(Path(candidate).resolve())
+
+
+def command_app_block_add(args: argparse.Namespace) -> int:
+    require_root()
+    username = args.user or os.environ.get("SUDO_USER") or pwd.getpwuid(os.getuid()).pw_name
+    config = add_blocked_app(args.process, username)
+    print(f"Added {args.process} to the blocklist for {config['target_user']}.")
+    print("This process will be terminated while the FocusGuard app-blocker service is active.")
+    return 0
+
+
+def command_app_block_remove(args: argparse.Namespace) -> int:
+    require_root()
+    removed = remove_blocked_app(args.process)
+    print(f"Removed {args.process}." if removed else f"{args.process} was not in the blocklist.")
+    return 0
+
+
+def command_app_block_list(_: argparse.Namespace) -> int:
+    config = load_app_config()
+    if not config["process_names"]:
+        print("No blocked applications configured.")
+        return 0
+    print(f"Target user: {config['target_user']} (uid {config['target_uid']})")
+    for name in config["process_names"]:
+        print(name)
+    return 0
+
+
+def command_app_blocker_install(_: argparse.Namespace) -> int:
+    require_root()
+    install_app_blocker(_focusguard_executable())
+    print("FocusGuard application blocker installed and enabled.")
+    return 0
+
+
+def command_app_blocker_remove(_: argparse.Namespace) -> int:
+    require_root()
+    remove_app_blocker()
+    print("FocusGuard application blocker removed.")
+    return 0
+
+
+def command_app_blocker_daemon(_: argparse.Namespace) -> int:
+    require_root()
+    run_blocker()
     return 0
 
 
@@ -332,6 +385,12 @@ def build_parser() -> argparse.ArgumentParser:
         ("schedule-add", command_schedule_add, "add a recurring weekday focus schedule"),
         ("schedule-remove", command_schedule_remove, "remove a recurring focus schedule"),
         ("schedule-list", command_schedule_list, "list recurring focus schedules"),
+        ("app-block-add", command_app_block_add, "add an application process name to the blocklist"),
+        ("app-block-remove", command_app_block_remove, "remove an application process name"),
+        ("app-block-list", command_app_block_list, "list blocked application process names"),
+        ("app-blocker-install", command_app_blocker_install, "install the per-user process blocker service"),
+        ("app-blocker-remove", command_app_blocker_remove, "remove the per-user process blocker service"),
+        ("app-blocker-daemon", command_app_blocker_daemon, "run the process blocker service loop"),
         ("watchdog-install", command_install_watchdog, "install the periodic DNS recovery timer"),
         ("watchdog-remove", command_remove_watchdog, "remove the periodic DNS recovery timer"),
         ("add", command_add, "add a domain to a category"),
@@ -367,6 +426,10 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--duration", required=True, type=int, help="duration in minutes (5-480)")
         if name == "schedule-remove":
             command.add_argument("name")
+        if name in {"app-block-add", "app-block-remove"}:
+            command.add_argument("process")
+        if name == "app-block-add":
+            command.add_argument("--user", help="local account to protect; defaults to SUDO_USER")
         if name == "resolved-activate":
             command.add_argument("--upstream", action="append", metavar="IP", help="explicit upstream DNS server (repeatable; defaults to Cloudflare 1.1.1.1 and 1.0.0.1)")
         if name == "add":
