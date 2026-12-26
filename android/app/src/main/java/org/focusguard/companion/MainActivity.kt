@@ -257,15 +257,19 @@ class MainActivity : Activity() {
         val pin = commitment.hasPin()
         commitmentStatus.text = buildString {
             append(if (owner) "DEVICE OWNER: ENROLLED" else "DEVICE OWNER: NOT ENROLLED")
-            append("\\n")
+            append("\n")
             append(if (pin) "Accountability PIN: configured" else "Accountability PIN: not configured")
-            if (owner) append("\\nUninstall and VPN settings restrictions can be enforced.")
-            else append("\\nApp-level controls alone can still be bypassed by uninstalling or clearing app data.")
+            if (owner) append("\nUninstall and VPN settings restrictions can be enforced.")
+            else append("\nApp-level controls alone can still be bypassed by uninstalling or clearing app data.")
         }
         commitmentStatus.setTextColor(if (owner && pin) Color.rgb(50, 220, 170) else Color.WHITE)
     }
 
     private fun configureAccountabilityPin() {
+        if (BuildConfig.BUILD_TYPE != "release" || !DeviceOwnerPolicy.isOwner(this)) {
+            toast("Enroll the stable-signed release build as Device Owner before configuring the accountability PIN.")
+            return
+        }
         if (commitment.hasPin()) {
             toast("The accountability PIN is already configured and cannot be reset in-app.")
             return
@@ -332,11 +336,19 @@ class MainActivity : Activity() {
     }
 
     private fun configureDeviceOwner() {
+        if (BuildConfig.BUILD_TYPE != "release") {
+            AlertDialog.Builder(this)
+                .setTitle("Stable release APK required")
+                .setMessage("This debug APK is for testing only. Do not enroll it as Device Owner. Configure the permanent release-signing key in GitHub Actions, download the signed release APK, install it, and only then enroll Device Owner.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
         if (!DeviceOwnerPolicy.isOwner(this)) {
             AlertDialog.Builder(this)
                 .setTitle("Device Owner enrollment required")
                 .setMessage(
-                    "This stronger mode requires a factory-reset phone with no Google or Samsung accounts added before enrollment. After the reset, finish setup without adding accounts, install this APK, enable Developer options and Wireless debugging, pair ADB from your Linux computer, then run:\\n\\nadb shell dpm set-device-owner org.focusguard.companion/.FocusGuardDeviceAdminReceiver\\n\\nReopen FocusGuard and tap Apply device-owner protection. Do not reset until you have the replacement APK and can complete these steps."
+                    "This stronger mode requires a factory-reset phone with no Google or Samsung accounts added before enrollment. After the reset, finish setup without adding accounts, install this APK, enable Developer options and Wireless debugging, pair ADB from your Linux computer, then run:\n\nadb shell dpm set-device-owner org.focusguard.companion/.FocusGuardDeviceAdminReceiver\n\nReopen FocusGuard and tap Apply device-owner protection. Do not reset until you have the replacement APK and can complete these steps."
                 )
                 .setPositiveButton("Understood", null)
                 .show()
