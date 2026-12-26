@@ -54,7 +54,7 @@ def parse_adblock_domains(content: str) -> set[str]:
         match = re.match(r"^\|\|([a-z0-9.-]+)\^", line.strip(), re.IGNORECASE)
         if match:
             rules.append(match.group(1))
-    return parse_domain_lines("\\n".join(rules))
+    return parse_domain_lines("\n".join(rules))
 
 
 def main() -> None:
@@ -86,7 +86,7 @@ def main() -> None:
         raise SystemExit(f"required regression domains missing: {', '.join(missing)}")
 
     ordered = sorted(domains)
-    output = HEADER + f"# Domains: {len(ordered)}\\n" + "\\n".join(ordered) + "\\n"
+    output = HEADER + f"# Domains: {len(ordered)}\n" + "\n".join(ordered) + "\n"
     encoded = output.encode("utf-8")
     actual_feed_hash = sha256(encoded)
     expected_count = manifest["feed"].get("unique_domains")
