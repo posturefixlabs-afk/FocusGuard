@@ -127,6 +127,33 @@ The deployment module can generate managed Firefox and Chromium policies and a r
 
 The nftables rules only restrict conventional outbound TCP/UDP DNS on port 53. They are not a complete encrypted-DNS, VPN, proxy or tunnel defence and are not automatically loaded into the live firewall.
 
+## Focus sessions and recurring schedules
+
+Add reviewed social and/or entertainment domain lists before using focus mode.
+A timed focus session temporarily enables those categories, refreshes the active
+DNS backend, and restores the previous category selection when it expires:
+
+```bash
+sudo focusguard focus-start 50
+focusguard focus-status
+sudo focusguard focus-stop
+```
+
+For automatic expiry and recurring schedules, install the watchdog timer:
+
+```bash
+sudo focusguard watchdog-install
+sudo focusguard schedule-add weekday-study --days mon,tue,wed,thu,fri --start 08:00 --duration 50
+focusguard schedule-list
+sudo focusguard schedule-remove weekday-study
+```
+
+Schedules use the machine's local timezone and are evaluated once per minute.
+The timer also attempts the limited service recovery described above. Remove
+the timer with `sudo focusguard watchdog-remove`. Scheduled focus changes only
+the configured DNS categories; it does not terminate running applications or
+override VPNs, encrypted DNS, administrator access or other bypass paths.
+
 ## Security limits and acceptance
 
 No local program can promise zero bypass when a device owner retains unrestricted root access or can reinstall the OS. DNS filtering does not comprehensively defeat DNS-over-HTTPS, DNS-over-TLS, VPNs, proxies, tunnels, alternate browsers or direct-IP access.
