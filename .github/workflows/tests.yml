@@ -13,4 +13,8 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip pytest
       - run: python -m pip install -e .
+      - name: Verify reproducible adult blocklist
+        run: |
+          python tools/build_adult_blocklist.py
+          git diff --exit-code -- data/adult-domains.txt
       - run: pytest -q
