@@ -11,7 +11,7 @@ def test_watchdog_units_are_hardened_and_periodic():
     timer = wd.render_watchdog_timer()
     assert "NoNewPrivileges=true" in service
     assert "ExecStart=/usr/bin/focusguard watchdog" in service
-    assert "OnUnitActiveSec=2min" in timer
+    assert "OnUnitActiveSec=1min" in timer
 
 
 def test_install_watchdog_preserves_original_units_and_enables_timer(tmp_path, monkeypatch):
