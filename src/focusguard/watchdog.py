@@ -40,7 +40,7 @@ Description=Periodic FocusGuard DNS health check
 
 [Timer]
 OnBootSec=90s
-OnUnitActiveSec=2min
+OnUnitActiveSec=1min
 AccuracySec=15s
 Unit=focusguard-watchdog.service
 
