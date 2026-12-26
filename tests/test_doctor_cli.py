@@ -7,11 +7,11 @@ def test_doctor_returns_failure_when_any_live_check_fails(monkeypatch, tmp_path,
     monkeypatch.setattr(cli, "SYSTEMD_RESOLVED_STATE", tmp_path / "state.json")
     monkeypatch.setattr(
         cli,
-        "diagnose_systemd_resolved",
-        lambda policy, state_path: [
+        "diagnose_active_backend",
+        lambda policy, networkmanager_state, resolved_state: ("systemd-resolved", [
             ("dnsmasq service", True, "active"),
             ("blocked-domain test", False, "unexpected answer"),
-        ],
+        ]),
     )
     assert cli.command_doctor(Namespace()) == 1
     output = capsys.readouterr().out
@@ -24,8 +24,8 @@ def test_doctor_returns_success_when_all_live_checks_pass(monkeypatch, tmp_path,
     monkeypatch.setattr(cli, "SYSTEMD_RESOLVED_STATE", tmp_path / "state.json")
     monkeypatch.setattr(
         cli,
-        "diagnose_systemd_resolved",
-        lambda policy, state_path: [("dnsmasq service", True, "active")],
+        "diagnose_active_backend",
+        lambda policy, networkmanager_state, resolved_state: ("systemd-resolved", [("dnsmasq service", True, "active")]),
     )
     assert cli.command_doctor(Namespace()) == 0
     assert "Result: 1/1 checks passed" in capsys.readouterr().out
