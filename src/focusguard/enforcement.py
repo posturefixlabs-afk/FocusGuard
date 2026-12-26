@@ -16,8 +16,11 @@ def apply_active_policy(
     policy: Policy, *, networkmanager_state: Path = Path("/var/lib/focusguard/networkmanager-state.json"),
     resolved_state: Path = Path("/var/lib/focusguard/systemd-resolved-state.json"),
     root: Path = Path("/"), runner: Callable = subprocess.run,
+    manage_system: bool | None = None,
 ) -> str:
     """Refresh exactly one recorded DNS backend and verify the blocked-domain answer."""
+    if manage_system is None:
+        manage_system = root == Path("/")
     nm_active = (root / NM_STATE_REL).exists() if root != Path("/") else networkmanager_state.exists()
     resolved_active = (root / RESOLVED_STATE_REL).exists() if root != Path("/") else resolved_state.exists()
     if nm_active == resolved_active:
@@ -36,7 +39,7 @@ def apply_active_policy(
             raise RuntimeError("cannot safely determine the active upstream DNS servers")
         atomic_write(target, render_dnsmasq_config(domains, upstreams))
         try:
-            if root == Path("/"):
+            if manage_system:
                 runner(["systemctl", "restart", "focusguard-dnsmasq.service"], check=True,
                        capture_output=True, text=True, timeout=20)
                 test_domain = sorted(domains)[0]
@@ -46,7 +49,7 @@ def apply_active_policy(
                     raise RuntimeError(f"policy verification failed for {test_domain}")
         except Exception:
             atomic_write(target, previous)
-            if root == Path("/"):
+            if manage_system:
                 runner(["systemctl", "restart", "focusguard-dnsmasq.service"], check=False,
                        capture_output=True, text=True, timeout=20)
             raise
@@ -58,7 +61,7 @@ def apply_active_policy(
     previous = target.read_text(encoding="utf-8")
     atomic_write(target, render_nm_dnsmasq_config(domains))
     try:
-        if root == Path("/"):
+        if manage_system:
             runner(["nmcli", "general", "reload"], check=True, capture_output=True, text=True, timeout=20)
             test_domain = sorted(domains)[0]
             result = runner(["getent", "ahostsv4", test_domain], check=False,
@@ -67,7 +70,7 @@ def apply_active_policy(
                 raise RuntimeError(f"policy verification failed for {test_domain}")
     except Exception:
         atomic_write(target, previous)
-        if root == Path("/"):
+        if manage_system:
             runner(["nmcli", "general", "reload"], check=False, capture_output=True, text=True, timeout=20)
         raise
     return "networkmanager"
