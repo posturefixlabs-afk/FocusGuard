@@ -8,7 +8,8 @@ import sys
 
 from .domains import normalize_domain
 from .hosts import BEGIN, apply_hosts, rollback_hosts
-from .policy import Policy, default_policy\nfrom .networkmanager import activate_networkmanager, rollback_networkmanager
+from .networkmanager import activate_networkmanager, rollback_networkmanager
+from .policy import Policy, default_policy
 
 CONFIG = Path("/etc/focusguard/policy.json")
 HOSTS = Path("/etc/hosts")
@@ -43,7 +44,8 @@ def command_status(_: argparse.Namespace) -> int:
     print(f"Managed hosts block: {'present' if BEGIN in hosts_text else 'not installed'}")
     print(f"Mandatory adult domains configured: {len(policy.categories.get('adult', set()))}")
     print(f"Effective blocked domains: {len(policy.effective_domains())}")
-    print("Warning: hosts-based filtering alone does not defeat every DoH, VPN, proxy or administrator bypass.")
+    print(f"NetworkManager integration: {'active' if Path('/etc/NetworkManager/conf.d/90-focusguard-dns.conf').exists() else 'not configured'}")
+    print("Warning: DNS and hosts filtering do not defeat every DoH, VPN, proxy or administrator bypass.")
     return 0
 
 
@@ -57,7 +59,7 @@ def command_add(args: argparse.Namespace) -> int:
         policy.categories.setdefault(args.category, set()).add(domain)
         policy.enabled_categories.add(args.category)
     policy.save(CONFIG)
-    print(f"Added {domain} to {args.category}. Run 'sudo focusguard apply' to enforce.")
+    print(f"Added {domain} to {args.category}. Re-run network activation or apply to update enforcement.")
     return 0
 
 
@@ -77,6 +79,21 @@ def command_rollback(_: argparse.Namespace) -> int:
     return 0
 
 
+def command_network_activate(_: argparse.Namespace) -> int:
+    require_root()
+    activate_networkmanager(load_policy())
+    print("NetworkManager DNS filtering activated and local resolver verified.")
+    print("Rollback command: sudo focusguard network-rollback")
+    return 0
+
+
+def command_network_rollback(_: argparse.Namespace) -> int:
+    require_root()
+    rollback_networkmanager()
+    print("Restored the previous NetworkManager DNS configuration.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="focusguard", description="Linux website-blocking engine")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -85,7 +102,9 @@ def build_parser() -> argparse.ArgumentParser:
         ("status", command_status, "show current protection status"),
         ("add", command_add, "add a domain to a category"),
         ("apply", command_apply, "apply the policy to /etc/hosts"),
-        ("rollback", command_rollback, "restore the original /etc/hosts backup"),\n        ("network-activate", command_network_activate, "activate NetworkManager DNS filtering with automatic failure rollback"),\n        ("network-rollback", command_network_rollback, "restore the previous NetworkManager DNS configuration"),
+        ("rollback", command_rollback, "restore the original /etc/hosts backup"),
+        ("network-activate", command_network_activate, "activate NetworkManager DNS filtering with automatic failure rollback"),
+        ("network-rollback", command_network_rollback, "restore the previous NetworkManager DNS configuration"),
     ]
     for name, handler, help_text in commands:
         command = sub.add_parser(name, help=help_text)
@@ -100,7 +119,7 @@ def main() -> None:
     args = build_parser().parse_args()
     try:
         result = args.handler(args)
-    except (OSError, ValueError, PermissionError) as exc:
+    except (OSError, ValueError, PermissionError, RuntimeError) as exc:
         print(f"FocusGuard: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     raise SystemExit(result)
