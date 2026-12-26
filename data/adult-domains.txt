@@ -1,6 +1,6 @@
 # FocusGuard adult-domain blocklist
 # Generated from pinned source snapshots; see data/adult-sources.json and docs/adult-blocklist.md
-# Domains: 76837
+# Domains: 76836
 0.oldgyhogola.com
 0.xd-cdn.com
 0.xxx-cdn.com
@@ -477,7 +477,6 @@
 24xxx-x.com
 24xxx.love
 24xxx.me
-255.255.255.255
 269sex.com
 26porn.com
 26porn.net

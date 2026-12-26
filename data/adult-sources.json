@@ -4,8 +4,8 @@
   "generated_on": "2026-12-26",
   "feed": {
     "path": "data/adult-domains.txt",
-    "unique_domains": 76837,
-    "sha256": "b19388992415b5208b0911bffa6fd09b6b0cb26a0fdf3b6600621bfaa5ba08fb"
+    "unique_domains": 76836,
+    "sha256": "854440d676b239de19190ef7dbd7ac6a7a790b4ee273253770a6721aa7b34f22"
   },
   "excluded_sources": [
     {
@@ -50,7 +50,7 @@
       "raw_url": "https://raw.githubusercontent.com/StevenBlack/hosts/8066d290cd6a2e677e9f1540dc717a7f66a8ddf0/extensions/porn/clefspeare13/hosts",
       "source_sha256": "0af2d8d380778600b3865131eaf1d88f94479e96afabb0ff4d5537afb7923ca1",
       "license": "MIT (as declared in StevenBlack's pinned source metadata)",
-      "parsed_domains": 20152
+      "parsed_domains": 20151
     },
     {
       "key": "sinfonietta",

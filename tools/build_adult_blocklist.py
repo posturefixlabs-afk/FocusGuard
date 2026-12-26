@@ -4,47 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
+import sys
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from focusguard.domains import parse_domain_lines  # noqa: E402
+
 MANIFEST = ROOT / "data" / "adult-sources.json"
 OUTPUT = ROOT / "data" / "adult-domains.txt"
 HEADER = (
     "# FocusGuard adult-domain blocklist\n"
     "# Generated from pinned source snapshots; see data/adult-sources.json and docs/adult-blocklist.md\n"
 )
-LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
-LOOPBACK = {"0.0.0.0", "127.0.0.1", "::", "::1"}
-
-
-def parse_domains(content: str) -> set[str]:
-    domains: set[str] = set()
-    for raw in content.splitlines():
-        line = raw.strip()
-        if not line or line.startswith(("#", "!")):
-            continue
-        line = line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        fields = line.split()
-        candidate = fields[1] if len(fields) >= 2 and fields[0] in LOOPBACK else fields[0]
-        candidate = candidate.lower().removesuffix(".")
-        if (
-            len(candidate) > 253
-            or len(candidate) < 4
-            or "." not in candidate
-            or any(char in candidate for char in "*/:")
-        ):
-            continue
-        if candidate in {"localhost", "local"} or candidate.endswith((".localhost", ".local")):
-            continue
-        labels = candidate.split(".")
-        if any(not label or len(label) > 63 or not LABEL.fullmatch(label) for label in labels):
-            continue
-        domains.add(candidate)
-    return domains
 
 
 def sha256(data: bytes) -> str:
@@ -66,14 +39,22 @@ def main() -> None:
         actual = sha256(payload)
         if actual != source["source_sha256"]:
             raise SystemExit(f"SHA-256 mismatch for {source['key']}: {actual}")
-        domains.update(parse_domains(payload.decode("utf-8")))
+        domains.update(parse_domain_lines(payload.decode("utf-8")))
 
     ordered = sorted(domains)
     output = HEADER + f"# Domains: {len(ordered)}\n" + "\n".join(ordered) + "\n"
     encoded = output.encode("utf-8")
+    actual_feed_hash = sha256(encoded)
+    expected_count = manifest["feed"]["unique_domains"]
+    expected_hash = manifest["feed"]["sha256"]
+    if len(ordered) != expected_count or actual_feed_hash != expected_hash:
+        raise SystemExit(
+            "generated feed does not match manifest: "
+            f"domains={len(ordered)} sha256={actual_feed_hash}"
+        )
     OUTPUT.write_bytes(encoded)
     print(f"domains={len(ordered)}")
-    print(f"sha256={sha256(encoded)}")
+    print(f"sha256={actual_feed_hash}")
     print(f"output={OUTPUT.relative_to(ROOT)}")
 
 

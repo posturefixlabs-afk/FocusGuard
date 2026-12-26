@@ -42,6 +42,20 @@ sudo focusguard import-feed domains.txt --sha256 YOUR_REVIEWED_SHA256 --category
 
 The SHA-256 must be independently reviewed. Computing a digest from the same untrusted download does not establish that the feed is safe or authentic. Feed parsing has a 10 MiB size limit and rejects invalid/empty content.
 
+A reviewed snapshot is maintained in this repository. Its five immutable source revisions, attribution notes, exclusion record, source hashes and generated-feed hash are in `data/adult-sources.json`. Rebuild it with:
+
+```bash
+python tools/build_adult_blocklist.py
+```
+
+The current committed snapshot contains 76,836 unique domains. Its expected SHA-256 is recorded in the manifest. Review the source and attribution documentation in [docs/adult-blocklist.md](docs/adult-blocklist.md) before importing it. To import this exact reviewed snapshot:
+
+```bash
+sudo focusguard import-feed data/adult-domains.txt --sha256 854440d676b239de19190ef7dbd7ac6a7a790b4ee273253770a6721aa7b34f22 --category adult
+```
+
+Importing only updates the local policy; it does not activate DNS enforcement.
+
 You can also add an individual domain:
 
 ```bash
