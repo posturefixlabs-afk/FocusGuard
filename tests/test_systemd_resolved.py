@@ -115,3 +115,24 @@ def test_activation_refuses_unmanaged_target_file(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="unmanaged configuration"):
         sr.activate_systemd_resolved(adult_policy(), root=tmp_path)
     assert "Someone else's" in target.read_text()
+
+
+def test_activation_refuses_extra_resolver_stub_listener(tmp_path, monkeypatch):
+    monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
+    config = tmp_path / "etc/systemd/resolved.conf.d/10-extra.conf"
+    config.parent.mkdir(parents=True)
+    config.write_text("[Resolve]\\nDNSStubListenerExtra=127.0.0.1\\n")
+    with pytest.raises(RuntimeError, match="conflicting systemd-resolved"):
+        sr.activate_systemd_resolved(adult_policy(), root=tmp_path)
+
+
+def test_activation_refuses_symlink_target(tmp_path, monkeypatch):
+    monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
+    target = tmp_path / sr.SERVICE_REL
+    target.parent.mkdir(parents=True)
+    other = tmp_path / "someone-elses-service"
+    other.write_text("# Managed by FocusGuard.\\n[Unit]\\n")
+    target.symlink_to(other)
+    with pytest.raises(RuntimeError, match="symlink"):
+        sr.activate_systemd_resolved(adult_policy(), root=tmp_path)
+    assert target.is_symlink()
