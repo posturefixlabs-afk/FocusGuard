@@ -31,6 +31,8 @@ def test_policy_round_trip_keeps_adult_enabled():
         {"custom_domains": ["https://example.com"]},
         {"custom_domains": "example.com"},
         {"enabled_categories": ["adult", "unknown"]},
+        {"enabled_categories": [["adult"]]},
+        {"categories": {1: ["bad.example"]}},
         {"unexpected": []},
     ],
 )
