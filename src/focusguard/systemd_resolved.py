@@ -247,9 +247,10 @@ def activate_systemd_resolved(
             # Verify both address families explicitly. A generic query can hide
             # a leak in the other family or return only one RR type.
             for record_type, expected_address in (("A", "0.0.0.0"), ("AAAA", "::")):
+                family = "ahostsv4" if record_type == "A" else "ahostsv6"
                 result = _run(
                     runner,
-                    ["resolvectl", "query", f"--type={record_type}", domain],
+                    ["getent", family, domain],
                     check=False,
                 )
                 if result.returncode or expected_address not in result.stdout:
