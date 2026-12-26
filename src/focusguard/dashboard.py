@@ -55,10 +55,13 @@ if(token)refresh();
 
 
 def load_or_create_token(path: Path = DASHBOARD_TOKEN) -> str:
+    if path.is_symlink():
+        raise RuntimeError("refusing to use a symlink as the dashboard token file")
     if path.exists():
         token = path.read_text(encoding="utf-8").strip()
         if len(token) < 32:
             raise RuntimeError("dashboard token file is invalid; remove it and restart to create a new token")
+        os.chmod(path, 0o600)
         return token
     token = secrets.token_urlsafe(36)
     path.parent.mkdir(parents=True, exist_ok=True)
