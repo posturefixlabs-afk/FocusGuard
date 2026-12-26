@@ -216,14 +216,19 @@ def create_dashboard_certificate(
         raise FileExistsError("dashboard certificate or key already exists; refusing to overwrite")
     certfile.parent.mkdir(parents=True, exist_ok=True)
     keyfile.parent.mkdir(parents=True, exist_ok=True)
-    runner([
-        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-        "-keyout", str(keyfile), "-out", str(certfile), "-days", "365",
-        "-subj", "/CN=FocusGuard", "-addext", f"subjectAltName=IP:{address}",
-    ], check=True, capture_output=True, text=True, timeout=30)
-    os.chmod(keyfile, 0o600)
-    os.chmod(certfile, 0o644)
-    return certificate_fingerprint(certfile)
+    try:
+        runner([
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", str(keyfile), "-out", str(certfile), "-days", "365",
+            "-subj", "/CN=FocusGuard", "-addext", f"subjectAltName=IP:{address}",
+        ], check=True, capture_output=True, text=True, timeout=30)
+        os.chmod(keyfile, 0o600)
+        os.chmod(certfile, 0o644)
+        return certificate_fingerprint(certfile)
+    except Exception:
+        keyfile.unlink(missing_ok=True)
+        certfile.unlink(missing_ok=True)
+        raise
 
 
 def certificate_fingerprint(certfile: Path) -> str:
