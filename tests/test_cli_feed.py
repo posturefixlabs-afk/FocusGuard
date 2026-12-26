@@ -19,3 +19,11 @@ def test_import_feed_adds_verified_domains_to_adult_policy(tmp_path, monkeypatch
     policy = Policy.load(config)
     assert policy.categories["adult"] == {"adult.example", "sub.adult.example"}
     assert policy.is_enabled("adult")
+
+
+def test_resolved_activate_cli_accepts_repeatable_upstreams():
+    args = cli.build_parser().parse_args([
+        "resolved-activate", "--upstream", "9.9.9.9", "--upstream", "149.112.112.112"
+    ])
+    assert args.command == "resolved-activate"
+    assert args.upstream == ["9.9.9.9", "149.112.112.112"]
