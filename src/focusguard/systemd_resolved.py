@@ -1,0 +1,242 @@
+"""Transactional systemd-resolved integration via a dedicated dnsmasq instance."""
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from typing import Callable
+
+from .dns import DEFAULT_UPSTREAMS
+from .domains import normalize_domain
+from .hosts import atomic_write
+from .policy import Policy
+
+RESOLVED_DROPIN_REL = Path("etc/systemd/resolved.conf.d/99-focusguard.conf")
+DNSMASQ_CONF_REL = Path("etc/focusguard/dnsmasq-resolved.conf")
+SERVICE_REL = Path("etc/systemd/system/focusguard-dnsmasq.service")
+STATE_REL = Path("var/lib/focusguard/systemd-resolved-state.json")
+BACKUP_REL = Path("var/lib/focusguard/systemd-resolved-backups")
+
+
+def _validated_upstreams(upstreams: tuple[str, ...]) -> tuple[str, ...]:
+    if not isinstance(upstreams, (tuple, list)) or not upstreams:
+        raise ValueError("at least one explicit upstream DNS server is required")
+    result = []
+    for server in upstreams:
+        if not isinstance(server, str):
+            raise ValueError("upstream DNS addresses must be strings")
+        try:
+            address = ipaddress.ip_address(server)
+        except ValueError as exc:
+            raise ValueError(f"invalid upstream DNS address: {server!r}") from exc
+        if address.is_loopback:
+            raise ValueError("upstream DNS must not point to a local resolver (DNS loop risk)")
+        result.append(str(address))
+    if len(set(result)) != len(result):
+        raise ValueError("upstream DNS addresses must be unique")
+    return tuple(result)
+
+
+def render_resolved_dropin() -> str:
+    return (
+        "# Managed by FocusGuard. Restore with: focusguard resolved-rollback\n"
+        "[Resolve]\nDNS=127.0.0.1\nDomains=~.\nDNSStubListener=yes\n"
+    )
+
+
+def render_dnsmasq_config(
+    domains: set[str], upstreams: tuple[str, ...] = DEFAULT_UPSTREAMS
+) -> str:
+    servers = _validated_upstreams(upstreams)
+    if not isinstance(domains, (set, frozenset)):
+        raise ValueError("domains must be a set")
+    normalized = sorted({normalize_domain(domain) for domain in domains})
+    lines = [
+        "# Managed by FocusGuard.",
+        "no-resolv", "no-hosts", "bind-interfaces",
+        "listen-address=127.0.0.1", "port=53", "cache-size=10000",
+        "domain-needed", "bogus-priv", "stop-dns-rebind",
+    ]
+    lines.extend(f"server={server}" for server in servers)
+    for domain in normalized:
+        lines.extend((f"address=/{domain}/0.0.0.0", f"address=/{domain}/::"))
+    return "\n".join(lines) + "\n"
+
+
+def render_service(dnsmasq_path: str = "/usr/sbin/dnsmasq") -> str:
+    if not isinstance(dnsmasq_path, str) or not dnsmasq_path.startswith("/") or any(
+        char in dnsmasq_path for char in "\r\n"
+    ):
+        raise ValueError("dnsmasq executable path must be absolute and valid")
+    return f"""[Unit]
+Description=FocusGuard local DNS filtering resolver
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+ExecStart={dnsmasq_path} --keep-in-foreground --conf-file=/etc/focusguard/dnsmasq-resolved.conf --pid-file=/run/focusguard-dnsmasq.pid
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/run
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def _check_root() -> None:
+    if os.geteuid() != 0:
+        raise PermissionError("systemd-resolved integration requires root; rerun with sudo")
+
+
+def _check_host(root: Path) -> None:
+    if root != Path("/"):
+        return
+    for executable in ("dnsmasq", "systemctl", "resolvectl"):
+        if shutil.which(executable) is None:
+            raise RuntimeError(f"{executable} is required for systemd-resolved integration")
+    active = subprocess.run(
+        ["systemctl", "is-active", "--quiet", "systemd-resolved"],
+        check=False, capture_output=True, text=True,
+    )
+    if active.returncode:
+        raise RuntimeError("systemd-resolved must be active before FocusGuard can integrate with it")
+    resolv_conf = Path("/etc/resolv.conf")
+    try:
+        target = resolv_conf.resolve(strict=True)
+        content = resolv_conf.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RuntimeError(f"cannot safely inspect {resolv_conf}: {exc}") from exc
+    if "systemd/resolve/" not in str(target) or "nameserver 127.0.0.53" not in content:
+        raise RuntimeError("system is not using the systemd-resolved stub at 127.0.0.53; no changes made")
+
+
+def _check_conflicts(root: Path) -> None:
+    """Refuse existing explicit global DNS/routing directives to avoid overriding them."""
+    main = root / "etc/systemd/resolved.conf"
+    candidates = [main] if main.exists() else []
+    dropins = root / "etc/systemd/resolved.conf.d"
+    if dropins.exists():
+        candidates.extend(sorted(dropins.glob("*.conf")))
+    for path in candidates:
+        if path.name == RESOLVED_DROPIN_REL.name:
+            continue
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith(("#", ";")) or "=" not in line:
+                continue
+            key, value = (part.strip() for part in line.split("=", 1))
+            if key.lower() in {"dns", "domains"} and value:
+                raise RuntimeError(
+                    f"conflicting systemd-resolved setting in {path}: {key}; "
+                    "review existing DNS configuration before enabling FocusGuard"
+                )
+
+
+def _snapshot(target: Path, backup: Path) -> dict:
+    existed = target.exists()
+    if existed and not backup.exists():
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(target, backup)
+    return {"path": str(target), "backup": str(backup), "existed": existed}
+
+
+def _restore_records(records: list[dict]) -> None:
+    for record in reversed(records):
+        target, backup = Path(record["path"]), Path(record["backup"])
+        if record["existed"]:
+            if not backup.exists():
+                raise RuntimeError(f"missing rollback backup: {backup}")
+            atomic_write(target, backup.read_text(encoding="utf-8"))
+        else:
+            target.unlink(missing_ok=True)
+
+
+def _run(runner: Callable, args: list[str], *, check: bool = True):
+    return runner(args, check=check, capture_output=True, text=True)
+
+
+def activate_systemd_resolved(
+    policy: Policy, *, root: Path = Path("/"),
+    upstreams: tuple[str, ...] = DEFAULT_UPSTREAMS,
+    runner: Callable = subprocess.run,
+) -> None:
+    """Install the dedicated resolver, then verify filtering via resolvectl."""
+    _check_root()
+    _check_host(root)
+    _check_conflicts(root)
+    domains = policy.effective_domains()
+    if not domains:
+        raise RuntimeError("no blocked domains are configured; import a reviewed feed or add domains before activation")
+    dns_content = render_dnsmasq_config(domains, upstreams)
+    dnsmasq_path = shutil.which("dnsmasq") or "/usr/sbin/dnsmasq"
+    service_content = render_service(dnsmasq_path)
+    state_path = root / STATE_REL
+    targets = (
+        (root / RESOLVED_DROPIN_REL, render_resolved_dropin()),
+        (root / DNSMASQ_CONF_REL, dns_content),
+        (root / SERVICE_REL, service_content),
+    )
+    records: list[dict] = []
+    try:
+        for target, rendered in targets:
+            backup = root / BACKUP_REL / target.relative_to(root)
+            records.append(_snapshot(target, backup))
+            atomic_write(target, rendered)
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(state_path, json.dumps({"files": records}, indent=2) + "\n")
+        if root == Path("/"):
+            _run(runner, [dnsmasq_path, "--test", "--conf-file=/etc/focusguard/dnsmasq-resolved.conf"])
+            _run(runner, ["systemctl", "daemon-reload"])
+            _run(runner, ["systemctl", "enable", "--now", "focusguard-dnsmasq.service"])
+            _run(runner, ["systemctl", "restart", "systemd-resolved.service"])
+            if "nameserver 127.0.0.53" not in Path("/etc/resolv.conf").read_text(encoding="utf-8"):
+                raise RuntimeError("systemd-resolved stub listener is not present after activation")
+            domain = sorted(domains)[0]
+            result = _run(runner, ["resolvectl", "query", domain], check=False)
+            if result.returncode or "0.0.0.0" not in result.stdout:
+                raise RuntimeError(f"DNS filtering verification failed for {domain}")
+    except Exception as activation_error:
+        try:
+            if root == Path("/"):
+                _run(runner, ["systemctl", "disable", "--now", "focusguard-dnsmasq.service"], check=False)
+            _restore_records(records)
+            if root == Path("/"):
+                _run(runner, ["systemctl", "daemon-reload"])
+                _run(runner, ["systemctl", "restart", "systemd-resolved.service"])
+        except Exception as rollback_error:
+            raise RuntimeError(
+                f"systemd-resolved activation failed ({activation_error}); rollback also failed "
+                f"({rollback_error}). Inspect resolver state before retrying."
+            ) from rollback_error
+        state_path.unlink(missing_ok=True)
+        raise
+
+
+def rollback_systemd_resolved(
+    *, root: Path = Path("/"), runner: Callable = subprocess.run
+) -> None:
+    """Disable the FocusGuard DNS service and restore first-original configuration."""
+    _check_root()
+    state_path = root / STATE_REL
+    if not state_path.exists():
+        raise FileNotFoundError("no FocusGuard systemd-resolved activation state was found")
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    records = state.get("files")
+    if not isinstance(records, list) or len(records) != 3:
+        raise RuntimeError("systemd-resolved rollback state is invalid")
+    if root == Path("/"):
+        _run(runner, ["systemctl", "disable", "--now", "focusguard-dnsmasq.service"])
+    _restore_records(records)
+    if root == Path("/"):
+        _run(runner, ["systemctl", "daemon-reload"])
+        _run(runner, ["systemctl", "restart", "systemd-resolved.service"])
+    state_path.unlink()
