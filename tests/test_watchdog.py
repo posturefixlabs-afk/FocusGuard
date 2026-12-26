@@ -18,7 +18,7 @@ def test_install_watchdog_preserves_original_units_and_enables_timer(tmp_path, m
     monkeypatch.setattr(wd.os, "geteuid", lambda: 0)
     service = tmp_path / "focusguard-watchdog.service"
     timer = tmp_path / "focusguard-watchdog.timer"
-    service.write_text("original service\n")
+    service.write_text("# Managed by FocusGuard\noriginal service\n")
     calls = []
 
     def runner(args, **kwargs):
