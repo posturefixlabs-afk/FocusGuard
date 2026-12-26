@@ -30,6 +30,7 @@ Group=root
 NoNewPrivileges=true
 ProtectSystem=full
 ProtectHome=read-only
+ReadWritePaths=/etc/focusguard /etc/NetworkManager/dnsmasq.d
 PrivateTmp=true
 """
 
