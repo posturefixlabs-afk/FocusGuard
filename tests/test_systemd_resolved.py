@@ -15,6 +15,7 @@ def test_renderers_route_resolved_to_local_dnsmasq_and_avoid_loop():
     assert "DNSStubListener=yes" in dropin
     config = sr.render_dnsmasq_config({"z.example", "a.example"})
     assert "no-resolv" in config
+    assert "user=dnsmasq" in config
     assert "listen-address=127.0.0.1" in config
     assert "server=1.1.1.1" in config
     assert config.index("address=/a.example/#") < config.index("address=/z.example/#")
