@@ -102,9 +102,12 @@ sudo systemctl status focusguard-watchdog.timer
 sudo focusguard watchdog-remove
 ```
 
-The timer checks every minute. This is service recovery, not tamper
-protection: a privileged user can disable it, and it cannot repair an invalid
-resolver configuration or a failed upstream network.
+The timer checks every minute. In systemd-resolved mode it can restart only
+the dedicated dnsmasq service if it becomes inactive. In NetworkManager mode
+it runs read-only DNS checks and issues `nmcli general reload` only when a
+check fails; it does not restart NetworkManager or rewrite connection profiles.
+This is recovery, not tamper protection: a privileged user can disable it, and
+it cannot repair an invalid upstream network or defeat a VPN/proxy bypass.
 
 Do not run both DNS backends together. The systemd-resolved backend installs a dedicated loopback-only dnsmasq service and routes the global DNS domain to it while retaining the systemd-resolved stub listener. Its default upstreams are Cloudflare DNS (1.1.1.1 and 1.0.0.1); choose another provider with repeatable `--upstream` options:
 
