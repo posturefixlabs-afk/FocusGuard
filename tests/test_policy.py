@@ -1,4 +1,5 @@
 import pytest
+
 from focusguard.policy import Policy, default_policy
 
 
@@ -20,3 +21,29 @@ def test_policy_round_trip_keeps_adult_enabled():
     restored = Policy.from_dict(policy.to_dict())
     assert restored.is_enabled("adult")
     assert restored.effective_domains() == {"adult.example", "custom.example"}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"categories": {"adult": ["good.example\n127.0.0.1 injected.example"]}},
+        {"categories": {"unknown": ["bad.example"]}},
+        {"custom_domains": ["https://example.com"]},
+        {"custom_domains": "example.com"},
+        {"enabled_categories": ["adult", "unknown"]},
+        {"unexpected": []},
+    ],
+)
+def test_invalid_policy_data_is_rejected(payload):
+    with pytest.raises(ValueError):
+        Policy.from_dict(payload)
+
+
+def test_policy_domains_are_normalized():
+    policy = Policy.from_dict({"categories": {"adult": [" EXAMPLE.COM. "]}})
+    assert policy.categories["adult"] == {"example.com"}
+
+
+def test_unknown_category_cannot_be_disabled():
+    with pytest.raises(ValueError):
+        default_policy().disable_category("unknown")
