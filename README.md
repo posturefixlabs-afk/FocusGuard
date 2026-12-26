@@ -143,6 +143,40 @@ if verification fails. The server refuses non-loopback binding and requires a
 bearer token for API requests. Do not expose this dashboard through a reverse
 proxy or port forward.
 
+## Browser and firewall enforcement
+
+After importing the reviewed domain policy, install the managed browser
+policies and reviewable DNS/firewall configuration:
+
+```bash
+sudo focusguard configs-install
+```
+
+This installs Firefox and Chromium enterprise policies intended to disable
+their built-in encrypted DNS, plus the generated dnsmasq and nftables files.
+Browser package formats differ; verify that your installed browser actually
+loads its enterprise policy before relying on it. Restore the first-original
+files with `sudo focusguard configs-rollback`.
+
+To activate the separate nftables layer:
+
+```bash
+sudo focusguard firewall-activate
+sudo focusguard firewall-rollback
+```
+
+The firewall rules block outbound conventional DNS on port 53 and DNS-over-TLS
+or DNS-over-QUIC on port 853, while allowing loopback DNS to FocusGuard. This
+is a system-wide change, so activate it only after reviewing the generated
+`/etc/focusguard/firewall.nft` file. The activation is explicit and can be
+rolled back with the command above. Do not edit the FocusGuard table manually
+while it is active.
+
+No firewall rule can reliably distinguish all DNS-over-HTTPS traffic from
+ordinary HTTPS. Managed browser policies help only in browsers that enforce
+them. VPNs, proxies, tunnels, alternate browser builds, direct IP connections
+and unrestricted administrator access remain possible bypasses.
+
 ## Focus sessions and recurring schedules
 
 Add reviewed social and/or entertainment domain lists before using focus mode.
