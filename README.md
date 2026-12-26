@@ -102,7 +102,7 @@ sudo systemctl status focusguard-watchdog.timer
 sudo focusguard watchdog-remove
 ```
 
-The timer checks every two minutes. This is service recovery, not tamper
+The timer checks every minute. This is service recovery, not tamper
 protection: a privileged user can disable it, and it cannot repair an invalid
 resolver configuration or a failed upstream network.
 
