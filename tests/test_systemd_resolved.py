@@ -261,7 +261,7 @@ def test_restore_attempts_resolver_dropin_even_if_service_file_restore_fails(tmp
     service.write_text("# Managed by FocusGuard.\n# original service\n")
     dropin = tmp_path / sr.RESOLVED_DROPIN_REL
     dropin.parent.mkdir(parents=True)
-    dropin.write_text("# original resolver config\n")
+    dropin.write_text("# Managed by FocusGuard.\n# original resolver config\n")
     sr.activate_systemd_resolved(adult_policy(), root=tmp_path, manage_system=False)
     real_write = sr.atomic_write
 
@@ -274,5 +274,5 @@ def test_restore_attempts_resolver_dropin_even_if_service_file_restore_fails(tmp
     monkeypatch.setattr(sr, "atomic_write", fail_service_restore)
     with pytest.raises(RuntimeError, match="one or more configuration restores failed"):
         sr.rollback_systemd_resolved(root=tmp_path, manage_system=False)
-    assert dropin.read_text() == "# original resolver config\n"
+    assert dropin.read_text() == "# Managed by FocusGuard.\n# original resolver config\n"
     assert (tmp_path / sr.STATE_REL).exists()
