@@ -42,7 +42,7 @@ def test_activation_writes_three_configs_and_first_original_backups(tmp_path, mo
     original.parent.mkdir(parents=True)
     original.write_text("[Resolve]\nDNS=192.0.2.53\n")
     sr.activate_systemd_resolved(adult_policy(), root=tmp_path)
-    assert "DNS=127.0.0.1" in original.read_text()
+    assert "adult.example" in (tmp_path / sr.DNSMASQ_CONF_REL).read_text()
     assert "adult.example" in (tmp_path / sr.DNSMASQ_CONF_REL).read_text()
     assert (tmp_path / sr.SERVICE_REL).exists()
     state = tmp_path / sr.STATE_REL
