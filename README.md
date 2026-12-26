@@ -185,6 +185,11 @@ Browser package formats differ; verify that your installed browser actually
 loads its enterprise policy before relying on it. Restore the first-original
 files with `sudo focusguard configs-rollback`.
 
+Activate exactly one DNS backend first and verify it with `focusguard doctor`.
+The firewall activation also verifies that the active dnsmasq process runs
+under the dedicated `dnsmasq` account before it installs the exception for
+upstream DNS.
+
 To activate the separate nftables layer:
 
 ```bash
