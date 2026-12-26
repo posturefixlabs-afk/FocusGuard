@@ -30,7 +30,7 @@ def test_rollback_restores_original_and_removes_new_files(tmp_path, monkeypatch)
     conf = tmp_path / nm.NM_CONF_REL
     conf.parent.mkdir(parents=True)
     conf.write_text("[main]\ndns=default\n")
-    nm.activate_networkmanager(Policy(), root=tmp_path)
+    nm.activate_networkmanager(Policy(categories={"adult": {"adult.example"}}), root=tmp_path)
     nm.rollback_networkmanager(root=tmp_path)
     assert conf.read_text() == "[main]\ndns=default\n"
     assert not (tmp_path / nm.DNS_CONF_REL).exists()
@@ -49,4 +49,10 @@ def test_activation_refuses_conflicting_dns_plugin(tmp_path, monkeypatch):
 def test_activation_requires_root(tmp_path, monkeypatch):
     monkeypatch.setattr(nm.os, "geteuid", lambda: 1000)
     with pytest.raises(PermissionError):
+        nm.activate_networkmanager(Policy(), root=tmp_path)
+
+
+def test_activation_refuses_empty_policy(tmp_path, monkeypatch):
+    monkeypatch.setattr(nm.os, "geteuid", lambda: 0)
+    with pytest.raises(RuntimeError, match="no blocked domains"):
         nm.activate_networkmanager(Policy(), root=tmp_path)
