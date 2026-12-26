@@ -354,8 +354,9 @@ class MainActivity : Activity() {
                 .show()
             return
         }
-        if (VpnService.prepare(this) != null) {
-            startActivityForResult(VpnService.prepare(this), OWNER_VPN_REQUEST)
+        val consent = VpnService.prepare(this)
+        if (consent != null) {
+            startActivityForResult(consent, OWNER_VPN_REQUEST)
         } else {
             applyDeviceOwnerPolicies()
         }
