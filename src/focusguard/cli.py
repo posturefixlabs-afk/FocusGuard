@@ -121,7 +121,7 @@ def command_network_rollback(_: argparse.Namespace) -> int:
     print("Restored the previous NetworkManager DNS configuration.")
     return 0
 
-def command_resolved_activate(_: argparse.Namespace) -> int:
+def command_resolved_activate(args: argparse.Namespace) -> int:
     require_root()
     activate_systemd_resolved(load_policy(), upstreams=tuple(args.upstream) if args.upstream else DEFAULT_UPSTREAMS)
     print("systemd-resolved DNS filtering activated and verified.")
