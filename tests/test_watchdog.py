@@ -10,6 +10,8 @@ def test_watchdog_units_are_hardened_and_periodic():
     service = wd.render_watchdog_service("/usr/bin/focusguard")
     timer = wd.render_watchdog_timer()
     assert "NoNewPrivileges=true" in service
+    assert "ProtectHome=read-only" in service
+    assert "ReadWritePaths=/etc/focusguard /etc/NetworkManager/dnsmasq.d" in service
     assert "ExecStart=/usr/bin/focusguard watchdog" in service
     assert "OnUnitActiveSec=1min" in timer
 
