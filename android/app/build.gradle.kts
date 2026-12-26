@@ -9,6 +9,10 @@ android {
     namespace = "org.focusguard.companion"
     compileSdk = 35
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "org.focusguard.companion"
         minSdk = 26
