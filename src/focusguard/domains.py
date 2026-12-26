@@ -47,9 +47,10 @@ def parse_domain_lines(content: str) -> set[str]:
         if not line:
             continue
         fields = line.split()
-        candidate = fields[-1] if len(fields) > 1 else fields[0]
-        try:
-            domains.add(normalize_domain(candidate))
-        except ValueError:
-            continue
+        candidates = fields[1:] if len(fields) > 1 else fields
+        for candidate in candidates:
+            try:
+                domains.add(normalize_domain(candidate))
+            except ValueError:
+                continue
     return domains
