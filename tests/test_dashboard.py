@@ -31,8 +31,8 @@ def test_dashboard_token_is_generated_and_private(tmp_path):
     assert path.stat().st_mode & 0o777 == 0o600
 
 
-def test_dashboard_is_loopback_only(tmp_path):
-    with pytest.raises(ValueError, match="loopback-only"):
+def test_dashboard_remote_binding_requires_tls(tmp_path):
+    with pytest.raises(ValueError, match="explicit opt-in and TLS"):
         create_dashboard_server(token="x" * 40, host="0.0.0.0")
 
 
