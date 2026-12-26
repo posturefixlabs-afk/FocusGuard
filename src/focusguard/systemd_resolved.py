@@ -73,6 +73,7 @@ def render_service(dnsmasq_path: str = "/usr/sbin/dnsmasq") -> str:
         raise ValueError("dnsmasq executable path must be absolute and valid")
     return f"""[Unit]
 Description=FocusGuard local DNS filtering resolver
+# Managed by FocusGuard.
 After=network.target
 Wants=network.target
 
@@ -180,6 +181,8 @@ def activate_systemd_resolved(
     dnsmasq_path = shutil.which("dnsmasq") or "/usr/sbin/dnsmasq"
     service_content = render_service(dnsmasq_path)
     state_path = root / STATE_REL
+    if state_path.exists():
+        raise RuntimeError("systemd-resolved integration is already recorded; rollback before reactivating")
     targets = (
         (root / RESOLVED_DROPIN_REL, render_resolved_dropin()),
         (root / DNSMASQ_CONF_REL, dns_content),
@@ -188,6 +191,8 @@ def activate_systemd_resolved(
     records: list[dict] = []
     try:
         for target, rendered in targets:
+            if target.exists() and "# Managed by FocusGuard." not in target.read_text(encoding="utf-8"):
+                raise RuntimeError(f"refusing to overwrite unmanaged configuration: {target}")
             backup = root / BACKUP_REL / target.relative_to(root)
             records.append(_snapshot(target, backup))
             atomic_write(target, rendered)
