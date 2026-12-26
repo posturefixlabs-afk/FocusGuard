@@ -1,67 +1,92 @@
 # FocusGuard
 
-FocusGuard is a personal website-blocking project. The first milestone targets Linux Mint; Android support will follow after the Linux protection engine has been tested on real hardware.
+FocusGuard is a personal website-blocking project. Phase 1 targets Linux Mint; Android support follows only after Linux acceptance tests pass on real hardware.
 
-## Goals
+## Linux Phase 1 capabilities
 
-- Block selected domains across browsers using operating-system-level controls.
-- Keep adult-content protection mandatory in the policy model.
-- Make productivity categories (social media, entertainment, custom sites) configurable.
-- Make system changes explicit, reversible, and auditable.
-- Add browser policy and DNS enforcement in later Linux milestones.
-- Add an Android agent after Linux acceptance tests pass.
+- Validates policy domains and keeps the adult category mandatory.
+- Imports locally reviewed domain feeds only after exact SHA-256 verification.
+- Supports hosts-file filtering with a first-original backup and rollback.
+- Supports explicit NetworkManager dnsmasq integration, with backups, resolver verification, a blocked-domain lookup test, and automatic file restoration if activation fails.
+- Generates managed Firefox and Chromium policy files.
+- Generates reviewable nftables rules for conventional DNS port 53 restrictions.
+- Includes automated tests for policy, feed parsing, configuration rendering, deployment and rollback logic.
 
-## Linux MVP status
-
-The current branch contains the first policy and hosts-file engine. It is an early development build, not yet a complete tamper-resistant blocker.
-
-### Requirements
+## Requirements
 
 - Linux Mint / Ubuntu-based distribution
 - Python 3.10+
-- sudo access for system installation and applying /etc/hosts changes
+- sudo access for system changes
+- NetworkManager and dnsmasq for the NetworkManager DNS integration
 
-### Install for development
+## Development install
 
 ```bash
 git clone https://github.com/posturefixlabs-afk/FocusGuard.git
 cd FocusGuard
-git switch feature/linux-protection-v1
+git switch feature/linux-phase1-complete
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e . pytest
 pytest -q
 ```
 
-### Initial commands
+## Configure a reviewed adult-domain feed
+
+FocusGuard deliberately ships without silently trusting an unreviewed third-party list. Obtain a feed from a source you have reviewed, save it locally as a plain-domain or hosts-format text file, and obtain its expected SHA-256 through a separately trusted review channel.
 
 ```bash
-sudo focusguard init
-focusguard status
-sudo focusguard add example.com --category adult
-sudo focusguard apply
+sha256sum domains.txt
+sudo focusguard import-feed domains.txt --sha256 YOUR_REVIEWED_SHA256 --category adult
 ```
 
-Replace example.com with a domain you deliberately want to test. Do not add a large list until its source and quality have been reviewed.
+The SHA-256 must be independently reviewed. Computing a digest from the same untrusted download does not establish that the feed is safe or authentic. Feed parsing has a 10 MiB size limit and rejects invalid/empty content.
 
-To restore the original hosts file:
+You can also add an individual domain:
 
 ```bash
+sudo focusguard add example.com --category adult
+```
+
+## Activate NetworkManager DNS filtering
+
+First inspect the machine and policy:
+
+```bash
+focusguard status
+```
+
+After a non-empty reviewed policy has been imported, activate explicitly:
+
+```bash
+sudo focusguard network-activate
+```
+
+Activation is intentionally fail-closed. It refuses conflicting NetworkManager DNS settings, requires NetworkManager tools and dnsmasq, backs up files, restarts NetworkManager, checks that the system resolver points to the local DNS proxy, and verifies that a configured blocked domain resolves to 0.0.0.0. If a check fails, it restores the previous files and attempts to restart NetworkManager with the prior configuration.
+
+To undo the NetworkManager integration:
+
+```bash
+sudo focusguard network-rollback
+```
+
+The separate hosts-file layer can be applied and rolled back with:
+
+```bash
+sudo focusguard apply
 sudo focusguard rollback
 ```
 
-The rollback backup is created once at /var/lib/focusguard/hosts.original. Keep it safe.
+## Browser and firewall configuration
 
-## Security limitations
+The deployment module can generate managed Firefox and Chromium policies and a reviewable nftables rules file. These artifacts are not automatically applied by NetworkManager activation. Browser policy locations vary between distro packages, Snap, Flatpak and vendor builds; verify the actual installed browser reads the policy before relying on it.
 
-No software running on a device can promise literal zero bypass when the device owner retains unrestricted administrator/root access or can reset/reinstall the operating system. The Linux MVP currently uses /etc/hosts; this does not by itself block every DNS-over-HTTPS implementation, VPN, proxy, alternate network, or direct-IP connection. Browser policies, enforced DNS, firewall rules, service hardening, tamper detection, and recovery controls are planned and must be tested before describing the system as strict.
+The nftables rules only restrict conventional outbound TCP/UDP DNS on port 53. They are not a complete encrypted-DNS, VPN, proxy or tunnel defence and are not automatically loaded into the live firewall.
 
-Adult protection is mandatory in the policy model, but a mandatory setting in application code is not equivalent to an unbypassable operating-system security boundary.
+## Security limits and acceptance
 
-## Development principles
+No local program can promise zero bypass when a device owner retains unrestricted root access or can reinstall the OS. DNS filtering does not comprehensively defeat DNS-over-HTTPS, DNS-over-TLS, VPNs, proxies, tunnels, alternate browsers or direct-IP access.
 
-- Never silently overwrite unrelated system configuration.
-- Back up before changing system files.
-- Prefer atomic writes and explicit rollback.
-- Test policy logic without requiring root.
-- Do not claim a protection layer works until it has passed real-device tests.
+Automated CI validates code paths in GitHub's Ubuntu runner. It does not prove compatibility with this particular Linux Mint installation, the machine's active resolver, browser package formats, live firewall or real blocklist coverage. Phase 1 is not accepted until the consolidated integration procedure passes on the target machine.
+
+See [the Linux security model](docs/linux-phase1-security-model.md) for the protection layers, limitations and acceptance evidence.
