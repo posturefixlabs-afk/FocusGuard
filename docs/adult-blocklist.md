@@ -1,6 +1,6 @@
 # FocusGuard adult blocklist
 
-This pinned snapshot provides an initial adult-domain category for FocusGuard. It is a domain-level filter, not a guarantee that all adult material is blocked.
+This pinned snapshot combines the original five sources with two additional adult-domain sources. The CI builder regenerates both the Linux data file and Android APK asset from immutable commit URLs. It is a domain-level filter, not a guarantee that all adult material is blocked.
 
 ## Included sources
 
@@ -10,15 +10,20 @@ This pinned snapshot provides an initial adult-domain category for FocusGuard. I
 - **Sinfonietta pornography-hosts** — [project](https://github.com/Sinfonietta/hostfiles), file `pornography-hosts`, commit `ebc26a55c012af6ffc6978374de4f633043304c7`, Git blob `b83d482130a432ef9557ee09f789edef460bac39`, SHA-256 `d017cacf564e80382c5bc659b7998f4bc07c32bfa0d0a1d084f99292529203a4`; MIT; 61,158 valid domains parsed.
 - **Tiuxo pornography hostlist** — [project](https://github.com/tiuxo/hosts), file `porn`, commit `b950765effd7808e90fda888b23540689ed46766`, Git blob `17ee32bdc572b7217bbe61e753162fe07aba3531`, SHA-256 `2e30d7012de8560ced54c92963a1fc9e8b755c437d691d20fa268e810897399c`; CC BY 4.0; 369 valid domains parsed.
 
+- **HaGeZi NSFW** — [project](https://github.com/hagezi/dns-blocklists), file `adblock/nsfw.txt`, commit `d4e5583a4777858b70f09827c6739f07d54adb5b`; GPL-3.0; only explicit whole-host `||hostname^` rules are imported. The upstream source is pinned and its license is included with the Android assets.
+- **ShadowWhisperer Adult** — [project](https://github.com/ShadowWhisperer/BlockLists), file `Lists/Adult`, commit `6ba8d9bedf45172f3e39e43eb9dcd1a21606258c`; Unlicense/public-domain dedication; plain domain entries are normalized and validated. The upstream license is included with the Android assets.
+
+The builder prints source hashes, parsed counts, total unique count and the generated SHA-256 on each CI run. The two additional source hashes and resulting total are calculated at build time because the manifest intentionally pins the immutable upstream commits rather than a mutable feed URL.
+
 ## Explicit exclusion
 
 Sinfonietta's separate `snuff-hosts` source is excluded as requested. It was not merged. The included sources are independently parsed and merged; we do not subtract the excluded list from the aggregate, which could accidentally remove domains also present in an included source.
 
 ## Reproducible build and integrity
 
-Run `python tools/build_adult_blocklist.py` from the repository root. The builder downloads each immutable commit URL, enforces a 10 MiB per-source limit, verifies the source SHA-256, parses hosts-format entries with FocusGuard's domain normalization rules, deduplicates and sorts domains, verifies the generated feed against the manifest's expected count and SHA-256, then writes `data/adult-domains.txt`.
+Run `python tools/build_adult_blocklist.py` from the repository root. The builder downloads each immutable commit URL, enforces a 10 MiB per-source limit, verifies pinned source SHA-256 values where provided, parses hosts/plain-domain entries and explicit Adblock host rules, validates and deduplicates domains, verifies required regression entries such as `xvideos.com`, then writes both `data/adult-domains.txt` and `android/app/src/main/assets/adult-domains.txt`.
 
-Generated snapshot: **76,831 unique domains**. Feed SHA-256: `e18509a5549080ab5aac8548e77e45591b064f06b6c2d580b44318d446381e0a`.
+The final merged count and SHA-256 are generated and printed by CI; they are not hard-coded because the newly added pinned sources are parsed during the build.
 
 ## Attribution and licensing notes
 
@@ -27,3 +32,8 @@ This combined list contains material from the projects identified above. MIT sou
 ## Limitations
 
 Upstream feeds can contain stale, misclassified, or repurposed domains. Review false-positive reports and maintain an allowlist. DNS filtering cannot reliably block content on shared platforms by URL or page path, and does not defeat VPNs, proxies, unmanaged encrypted DNS, or unrestricted administrator access.
+
+
+## Android packaging
+
+The Android CI job rebuilds the expanded dataset immediately before compiling the APK. The APK therefore includes the original domains plus the HaGeZi and ShadowWhisperer additions, and includes copies of the relevant upstream license texts under `assets/licenses/`.
