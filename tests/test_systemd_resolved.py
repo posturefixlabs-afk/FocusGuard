@@ -52,9 +52,9 @@ def test_activation_writes_three_configs_and_first_original_backups(tmp_path, mo
 
 def test_rollback_restores_original_and_removes_new_files(tmp_path, monkeypatch):
     monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
-    original = tmp_path / sr.RESOLVED_DROPIN_REL
+    original = tmp_path / sr.DNSMASQ_CONF_REL
     original.parent.mkdir(parents=True)
-    original.write_text("[Resolve]\nDNS=192.0.2.53\n")
+    original.write_text("# Managed by FocusGuard.\n# original fixture\n")
     sr.activate_systemd_resolved(adult_policy(), root=tmp_path)
     sr.rollback_systemd_resolved(root=tmp_path)
     assert original.read_text() == "# Managed by FocusGuard.\n# original fixture\n"
