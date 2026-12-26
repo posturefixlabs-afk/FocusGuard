@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var social: CheckBox
     private lateinit var entertainment: CheckBox
     private lateinit var appName: EditText
+    private lateinit var domainName: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +74,11 @@ class MainActivity : Activity() {
         content.addView(addApp)
         val removeApp = Button(this).apply { text = "Unblock application" }
         content.addView(removeApp)
+        domainName = field("Custom blocked domain, e.g. example.com")
+        val addDomain = Button(this).apply { text = "Add blocked domain" }
+        content.addView(addDomain)
+        val removeDomain = Button(this).apply { text = "Remove blocked domain" }
+        content.addView(removeDomain)
         status = TextView(this).apply {
             text = "Not connected."
             textSize = 14f
@@ -114,6 +120,20 @@ class MainActivity : Activity() {
             val process = appName.text.toString().trim()
             runRequest(removeApp, "/api/apps", "POST",
                 JSONObject().put("action", "remove").put("process", process)) {
+                status.text = it.toString(2)
+            }
+        }
+        addDomain.setOnClickListener {
+            val domain = domainName.text.toString().trim()
+            runRequest(addDomain, "/api/domains", "POST",
+                JSONObject().put("action", "add").put("domain", domain)) {
+                status.text = it.toString(2)
+            }
+        }
+        removeDomain.setOnClickListener {
+            val domain = domainName.text.toString().trim()
+            runRequest(removeDomain, "/api/domains", "POST",
+                JSONObject().put("action", "remove").put("domain", domain)) {
                 status.text = it.toString(2)
             }
         }
