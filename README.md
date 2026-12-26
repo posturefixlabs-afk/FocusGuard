@@ -24,7 +24,7 @@ FocusGuard is a personal website-blocking project. Phase 1 targets Linux Mint; A
 ```bash
 git clone https://github.com/posturefixlabs-afk/FocusGuard.git
 cd FocusGuard
-git switch feature/linux-phase1-complete
+git switch feature/phase2-protection-diagnostics
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e . pytest
@@ -71,11 +71,11 @@ focusguard status
 focusguard doctor
 ```
 
-`focusguard doctor` performs read-only live checks for the systemd-resolved
-backend: service activity, global resolver routing, one blocked-domain answer,
-and a normal DNS lookup. It exits non-zero if a required check fails. It does
-not activate, repair, or modify the system. Run it after activation, reboot,
-network changes, and whenever browsing behavior looks incorrect.
+`focusguard doctor` selects the recorded DNS backend and performs read-only
+checks. For systemd-resolved it checks service activity, global resolver
+routing, a blocked-domain answer and normal DNS. For NetworkManager it checks
+the local resolver route and blocked/normal lookups. It refuses ambiguous
+state where both backend manifests exist. It never changes the system.
 
 For a host using NetworkManager's dnsmasq plugin, use:
 
@@ -90,6 +90,21 @@ For a host whose `/etc/resolv.conf` uses the systemd-resolved stub at `127.0.0.5
 sudo focusguard resolved-activate
 sudo focusguard resolved-rollback
 ```
+
+For the systemd-resolved backend, an optional conservative watchdog can restart
+only the dedicated dnsmasq service if it becomes inactive. It does not rewrite
+DNS routes or configuration and does not attempt recovery for the
+NetworkManager backend. Install or remove it explicitly:
+
+```bash
+sudo focusguard watchdog-install
+sudo systemctl status focusguard-watchdog.timer
+sudo focusguard watchdog-remove
+```
+
+The timer checks every two minutes. This is service recovery, not tamper
+protection: a privileged user can disable it, and it cannot repair an invalid
+resolver configuration or a failed upstream network.
 
 Do not run both DNS backends together. The systemd-resolved backend installs a dedicated loopback-only dnsmasq service and routes the global DNS domain to it while retaining the systemd-resolved stub listener. Its default upstreams are Cloudflare DNS (1.1.1.1 and 1.0.0.1); choose another provider with repeatable `--upstream` options:
 
