@@ -20,4 +20,4 @@ def test_subdomain_matching_is_boundary_aware():
 
 def test_parse_hosts_and_plain_lists():
     parsed = parse_domain_lines("# comment\n0.0.0.0 example.com www.example.com\nother.example\n")
-    assert parsed == {"www.example.com", "other.example"}
+    assert parsed == {"example.com", "www.example.com", "other.example"}
