@@ -1,0 +1,93 @@
+import json
+import threading
+import urllib.error
+import urllib.request
+
+import pytest
+
+from focusguard.dashboard import create_dashboard_server, load_or_create_token
+
+
+def request(url, token=None, method="GET", body=None, host=None):
+    headers = {}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(body).encode()
+    else:
+        data = None
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    if host:
+        req.add_header("Host", host)
+    return urllib.request.urlopen(req, timeout=3)
+
+
+def test_dashboard_token_is_generated_and_private(tmp_path):
+    path = tmp_path / "dashboard.token"
+    token = load_or_create_token(path)
+    assert len(token) >= 32
+    assert load_or_create_token(path) == token
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_dashboard_is_loopback_only(tmp_path):
+    with pytest.raises(ValueError, match="loopback-only"):
+        create_dashboard_server(token="x" * 40, host="0.0.0.0")
+
+
+def test_dashboard_requires_token_and_serves_local_ui(tmp_path):
+    config = tmp_path / "policy.json"
+    server = create_dashboard_server(token="t" * 40, policy_path=config, port=0,
+                                     apply=lambda policy: None)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        assert "FocusGuard" in request(base + "/").read().decode()
+        with pytest.raises(urllib.error.HTTPError) as error:
+            request(base + "/api/status")
+        assert error.value.code == 401
+        response = request(base + "/api/status", token="t" * 40)
+        assert response.status == 200
+        assert "enabled_categories" in response.read().decode()
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
+
+
+def test_dashboard_rejects_nonlocal_host_header(tmp_path):
+    server = create_dashboard_server(token="t" * 40, policy_path=tmp_path / "policy.json", port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with pytest.raises(urllib.error.HTTPError) as error:
+            request(base + "/api/status", token="t" * 40, host="attacker.example")
+        assert error.value.code == 403
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
+
+
+def test_dashboard_category_update_rolls_back_on_apply_failure(tmp_path):
+    config = tmp_path / "policy.json"
+    from focusguard.policy import Policy
+    Policy(categories={"adult": {"adult.example"}, "social": {"social.example"}}).save(config)
+    server = create_dashboard_server(token="t" * 40, policy_path=config, port=0,
+                                     apply=lambda policy: (_ for _ in ()).throw(RuntimeError("failed")))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with pytest.raises(urllib.error.HTTPError) as error:
+            request(base + "/api/categories", token="t" * 40, method="POST",
+                    body={"social": True, "entertainment": False})
+        assert error.value.code == 400
+        assert Policy.load(config).enabled_categories == {"adult"}
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
