@@ -6,7 +6,8 @@ import os
 from pathlib import Path
 import sys
 
-from .deploy import preflight
+from .deploy import install_reviewed_configs, preflight, rollback_reviewed_configs
+from .firewall import activate_firewall, rollback_firewall
 from .runtime import diagnose_active_backend
 from .focus import DEFAULT_STATE as DEFAULT_FOCUS_STATE, focus_status, start_focus, stop_focus, tick_focus
 from .scheduler import DEFAULT_SCHEDULES, add_schedule, list_schedules, remove_schedule, tick_schedules
@@ -247,6 +248,36 @@ def command_rollback(_: argparse.Namespace) -> int:
     return 0
 
 
+def command_configs_install(_: argparse.Namespace) -> int:
+    require_root()
+    written = install_reviewed_configs(load_policy())
+    print(f"Installed {len(written)} managed configuration files.")
+    print("Use 'sudo focusguard configs-rollback' to restore first-original backups.")
+    return 0
+
+
+def command_configs_rollback(_: argparse.Namespace) -> int:
+    require_root()
+    rollback_reviewed_configs()
+    print("Restored original browser and generated configuration files.")
+    return 0
+
+
+def command_firewall_activate(_: argparse.Namespace) -> int:
+    require_root()
+    activate_firewall()
+    print("FocusGuard nftables rules activated for conventional DNS and DoT/DoQ.")
+    print("Rollback command: sudo focusguard firewall-rollback")
+    return 0
+
+
+def command_firewall_rollback(_: argparse.Namespace) -> int:
+    require_root()
+    rollback_firewall()
+    print("Removed the FocusGuard nftables table.")
+    return 0
+
+
 def command_network_activate(_: argparse.Namespace) -> int:
     require_root()
     activate_networkmanager(load_policy())
@@ -301,6 +332,10 @@ def build_parser() -> argparse.ArgumentParser:
         ("import-feed", command_import_feed, "import a locally reviewed SHA-256-verified domain feed"),
         ("apply", command_apply, "apply the policy to /etc/hosts"),
         ("rollback", command_rollback, "restore the original /etc/hosts backup"),
+        ("configs-install", command_configs_install, "install managed browser and reviewable config files"),
+        ("configs-rollback", command_configs_rollback, "restore pre-FocusGuard config files"),
+        ("firewall-activate", command_firewall_activate, "activate DNS and encrypted-DNS nftables restrictions"),
+        ("firewall-rollback", command_firewall_rollback, "remove the managed nftables table"),
         ("network-activate", command_network_activate, "activate NetworkManager DNS filtering with automatic failure rollback"),
         ("network-rollback", command_network_rollback, "restore the previous NetworkManager DNS configuration"),
         ("resolved-activate", command_resolved_activate, "activate dedicated systemd-resolved DNS filtering"),
