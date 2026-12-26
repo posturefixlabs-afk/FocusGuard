@@ -136,3 +136,19 @@ def test_activation_refuses_symlink_target(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="symlink"):
         sr.activate_systemd_resolved(adult_policy(), root=tmp_path)
     assert target.is_symlink()
+
+
+def test_rollback_rejects_tampered_manifest_paths(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
+    state = tmp_path / sr.STATE_REL
+    state.parent.mkdir(parents=True)
+    state.write_text(json.dumps({"files": [
+        {"path": "/tmp/unrelated", "backup": "/tmp/backup", "existed": False},
+        {"path": "/tmp/unrelated2", "backup": "/tmp/backup2", "existed": False},
+        {"path": "/tmp/unrelated3", "backup": "/tmp/backup3", "existed": False},
+    ]}))
+    with pytest.raises(RuntimeError, match="unexpected path"):
+        sr.rollback_systemd_resolved(root=tmp_path)
+    assert state.exists()
