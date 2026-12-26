@@ -103,7 +103,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, checked -> policy.setAdultProtectionEnabled(checked) }
         }
         rules.addView(adultSwitch)
-        rules.addView(text("Uses the bundled FocusGuard adult-domain list. Enabled by default.", 12f, Color.rgb(160, 177, 197)))
+        rules.addView(text("Blocks against the bundled 76,831-domain adult list. Enabled by default.", 12f, Color.rgb(160, 177, 197)))
         rules.addView(text("Custom blocked domains", 16f, Color.WHITE, true).apply {
             setPadding(0, dp(18), 0, dp(6))
         })

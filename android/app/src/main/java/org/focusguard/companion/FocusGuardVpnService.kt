@@ -172,7 +172,7 @@ class FocusGuardVpnService : VpnService() {
         tunnel = null
         worker?.interrupt()
         worker = null
-        getSharedPreferences(STATUS_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
+        getSharedPreferences(STATUS_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).remove(KEY_ERROR).apply()
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
