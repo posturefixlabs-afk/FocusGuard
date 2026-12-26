@@ -91,3 +91,25 @@ def test_dashboard_category_update_rolls_back_on_apply_failure(tmp_path):
         server.shutdown()
         thread.join(timeout=3)
         server.server_close()
+
+
+
+def test_remote_dashboard_requires_tls_and_explicit_opt_in():
+    with pytest.raises(ValueError, match="explicit opt-in and TLS"):
+        create_dashboard_server(token="t" * 40, host="192.168.18.12")
+
+
+def test_dashboard_certificate_is_pinned_and_private(tmp_path):
+    import shutil
+    from focusguard.dashboard import create_dashboard_certificate
+
+    if shutil.which("openssl") is None:
+        pytest.skip("openssl is unavailable")
+    cert = tmp_path / "dashboard.crt"
+    key = tmp_path / "dashboard.key"
+    fingerprint = create_dashboard_certificate("192.168.18.12", certfile=cert, keyfile=key)
+    assert len(fingerprint) == 64
+    assert key.stat().st_mode & 0o777 == 0o600
+    assert cert.exists()
+    with pytest.raises(FileExistsError):
+        create_dashboard_certificate("192.168.18.12", certfile=cert, keyfile=key)
