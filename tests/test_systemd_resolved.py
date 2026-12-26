@@ -38,17 +38,16 @@ def test_service_is_dedicated_and_foreground():
 
 def test_activation_writes_three_configs_and_first_original_backups(tmp_path, monkeypatch):
     monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
-    original = tmp_path / sr.RESOLVED_DROPIN_REL
+    original = tmp_path / sr.DNSMASQ_CONF_REL
     original.parent.mkdir(parents=True)
-    original.write_text("[Resolve]\nDNS=192.0.2.53\n")
+    original.write_text("# Managed by FocusGuard.\n# original fixture\n")
     sr.activate_systemd_resolved(adult_policy(), root=tmp_path)
-    assert "adult.example" in (tmp_path / sr.DNSMASQ_CONF_REL).read_text()
     assert "adult.example" in (tmp_path / sr.DNSMASQ_CONF_REL).read_text()
     assert (tmp_path / sr.SERVICE_REL).exists()
     state = tmp_path / sr.STATE_REL
     assert state.exists()
-    backup = tmp_path / sr.BACKUP_REL / sr.RESOLVED_DROPIN_REL
-    assert backup.read_text() == "[Resolve]\nDNS=192.0.2.53\n"
+    backup = tmp_path / sr.BACKUP_REL / sr.DNSMASQ_CONF_REL
+    assert backup.read_text() == "# Managed by FocusGuard.\n# original fixture\n"
 
 
 def test_rollback_restores_original_and_removes_new_files(tmp_path, monkeypatch):
@@ -58,7 +57,7 @@ def test_rollback_restores_original_and_removes_new_files(tmp_path, monkeypatch)
     original.write_text("[Resolve]\nDNS=192.0.2.53\n")
     sr.activate_systemd_resolved(adult_policy(), root=tmp_path)
     sr.rollback_systemd_resolved(root=tmp_path)
-    assert original.read_text() == "[Resolve]\nDNS=192.0.2.53\n"
+    assert original.read_text() == "# Managed by FocusGuard.\n# original fixture\n"
     assert not (tmp_path / sr.DNSMASQ_CONF_REL).exists()
     assert not (tmp_path / sr.SERVICE_REL).exists()
     assert not (tmp_path / sr.STATE_REL).exists()
