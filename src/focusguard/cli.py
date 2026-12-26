@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 from .deploy import preflight
+from .dns import DEFAULT_UPSTREAMS
 from .domains import normalize_domain
 from .feeds import parse_verified_feed
 from .hosts import BEGIN, apply_hosts, rollback_hosts
@@ -122,7 +123,7 @@ def command_network_rollback(_: argparse.Namespace) -> int:
 
 def command_resolved_activate(_: argparse.Namespace) -> int:
     require_root()
-    activate_systemd_resolved(load_policy())
+    activate_systemd_resolved(load_policy(), upstreams=tuple(args.upstream) if args.upstream else DEFAULT_UPSTREAMS)
     print("systemd-resolved DNS filtering activated and verified.")
     print("Rollback command: sudo focusguard resolved-rollback")
     return 0
@@ -153,6 +154,8 @@ def build_parser() -> argparse.ArgumentParser:
     ]
     for name, handler, help_text in commands:
         command = sub.add_parser(name, help=help_text)
+        if name == "resolved-activate":
+            command.add_argument("--upstream", action="append", metavar="IP", help="explicit upstream DNS server (repeatable; defaults to Cloudflare 1.1.1.1 and 1.0.0.1)")
         if name == "add":
             command.add_argument("domain")
             command.add_argument("--category", default="custom", choices=["custom", "adult", "social", "entertainment"])
