@@ -235,3 +235,44 @@ def test_rollback_stops_service_before_restoring_resolver_route(tmp_path, monkey
     reload_index = calls.index(["systemctl", "daemon-reload"])
     assert stop_index < reload_index
     assert not (tmp_path / sr.STATE_REL).exists()
+
+
+
+def test_rollback_preserves_active_configuration_if_service_cannot_be_stopped(tmp_path, monkeypatch):
+    monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
+    sr.activate_systemd_resolved(adult_policy(), root=tmp_path, manage_system=False)
+    state = tmp_path / sr.STATE_REL
+    dropin = tmp_path / sr.RESOLVED_DROPIN_REL
+    original_dropin = dropin.read_text()
+    runner, calls = _fake_system_runner(tmp_path, fail_stop=True)
+    with pytest.raises(sr.subprocess.CalledProcessError):
+        sr.rollback_systemd_resolved(
+            root=tmp_path, runner=runner, manage_system=True
+        )
+    assert state.exists()
+    assert dropin.read_text() == original_dropin
+    assert calls == [["systemctl", "disable", "--now", "focusguard-dnsmasq.service"]]
+
+
+def test_restore_attempts_resolver_dropin_even_if_service_file_restore_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
+    service = tmp_path / sr.SERVICE_REL
+    service.parent.mkdir(parents=True)
+    service.write_text("# Managed by FocusGuard.\n# original service\n")
+    dropin = tmp_path / sr.RESOLVED_DROPIN_REL
+    dropin.parent.mkdir(parents=True)
+    dropin.write_text("# original resolver config\n")
+    sr.activate_systemd_resolved(adult_policy(), root=tmp_path, manage_system=False)
+    real_write = sr.atomic_write
+
+    def fail_service_restore(path, content):
+        if Path(path) == service and content == "# Managed by FocusGuard.\n# original service\n":
+            raise OSError("simulated service file restore failure")
+        return real_write(path, content)
+
+    from pathlib import Path
+    monkeypatch.setattr(sr, "atomic_write", fail_service_restore)
+    with pytest.raises(RuntimeError, match="one or more configuration restores failed"):
+        sr.rollback_systemd_resolved(root=tmp_path, manage_system=False)
+    assert dropin.read_text() == "# original resolver config\n"
+    assert (tmp_path / sr.STATE_REL).exists()
