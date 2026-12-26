@@ -195,11 +195,11 @@ WantedBy=multi-user.target
 
 def install_app_blocker(
     executable: str, *, service_path: Path = SERVICE_PATH,
-    runner: Callable = subprocess.run,
+    config_path: Path | None = None, runner: Callable = subprocess.run,
 ) -> None:
     if os.geteuid() != 0:
         raise PermissionError("application blocker installation requires root")
-    if not load_app_config()["process_names"]:
+    if not load_app_config(config_path or DEFAULT_CONFIG)["process_names"]:
         raise RuntimeError("add at least one blocked application before installing the service")
     if service_path.exists() and "Managed by FocusGuard" not in service_path.read_text(encoding="utf-8"):
         raise RuntimeError(f"refusing to overwrite unmanaged systemd unit: {service_path}")
