@@ -84,7 +84,7 @@ def remove_blocked_app(name: str, *, path: Path = DEFAULT_CONFIG) -> bool:
     return True
 
 
-def terminate_process(pid: int, *, grace_seconds: float = 0.75) -> None:
+def terminate_process(pid: int, *, grace_seconds: float = 2.0) -> None:
     """Terminate a process without risking PID reuse when pidfds are available."""
     if hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
         descriptor = os.pidfd_open(pid)
