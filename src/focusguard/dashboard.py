@@ -1,0 +1,188 @@
+"""Loopback-only management dashboard with token-authenticated JSON controls."""
+from __future__ import annotations
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import secrets
+from typing import Callable
+from urllib.parse import urlparse
+
+from .focus import DEFAULT_STATE, focus_status, start_focus, stop_focus
+from .hosts import atomic_write
+from .policy import Policy
+from .runtime import diagnose_active_backend
+
+DASHBOARD_TOKEN = Path("/var/lib/focusguard/dashboard.token")
+DASHBOARD_HTML = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FocusGuard</title><style>
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#10151d;color:#edf2f7}
+body{max-width:850px;margin:40px auto;padding:0 18px}h1{letter-spacing:-.04em;font-size:2.2rem}
+p,small{color:#aab7c6}.panel{background:#1b2532;border:1px solid #304052;border-radius:14px;padding:20px;margin:16px 0}
+button,input{font:inherit;border-radius:8px;padding:10px;border:1px solid #40536a;background:#111a25;color:#edf2f7}
+button{cursor:pointer;background:#284b70}button:disabled{opacity:.5;cursor:wait}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+input{min-width:0;flex:1}.status{font-family:ui-monospace,monospace;white-space:pre-wrap;color:#b9d7ff}
+</style></head><body><h1>FocusGuard</h1><p>Local protection control panel. This dashboard listens only on this computer.</p>
+<section class="panel"><h2>Access</h2><div class="row"><input id="token" type="password" placeholder="Dashboard access token"><button id="connect">Connect</button></div><small>The token is shown in the terminal that started the dashboard. It is kept only in this browser tab.</small></section>
+<section class="panel"><h2>Protection status</h2><div id="status" class="status">Connect to load status.</div><button id="refresh">Refresh status</button></section>
+<section class="panel"><h2>Blocking categories</h2><p>Adult protection is mandatory and cannot be disabled.</p><div class="row"><label><input type="checkbox" id="social"> Social sites</label><label><input type="checkbox" id="entertainment"> Entertainment</label><button id="save">Apply categories</button></div></section>
+<section class="panel"><h2>Focus session</h2><div class="row"><input id="minutes" type="number" min="5" max="480" value="50"><button id="start">Start focus</button><button id="stop">Stop focus</button></div><small>Starting focus temporarily enables social and entertainment blocking. Automatic expiry needs the watchdog timer.</small></section>
+<script>
+const $=id=>document.getElementById(id);let token=sessionStorage.getItem("fg-token")||"";
+$("token").value=token;
+async function api(path,method="GET",body){const r=await fetch(path,{method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});const data=await r.json();if(!r.ok)throw Error(data.error||r.statusText);return data}
+async function refresh(){try{const s=await api("/api/status");$("status").textContent=JSON.stringify(s,null,2);$("social").checked=s.enabled_categories.includes("social");$("entertainment").checked=s.enabled_categories.includes("entertainment")}catch(e){$("status").textContent=e.message}}
+$("connect").onclick=()=>{token=$("token").value.trim();sessionStorage.setItem("fg-token",token);refresh()};
+$("refresh").onclick=refresh;
+$("save").onclick=async()=>{try{await api("/api/categories","POST",{social:$("social").checked,entertainment:$("entertainment").checked});await refresh()}catch(e){alert(e.message)}};
+$("start").onclick=async()=>{try{await api("/api/focus/start","POST",{minutes:Number($("minutes").value)});await refresh()}catch(e){alert(e.message)}};
+$("stop").onclick=async()=>{try{await api("/api/focus/stop","POST",{});await refresh()}catch(e){alert(e.message)}};
+if(token)refresh();
+</script></body></html>"""
+
+
+def load_or_create_token(path: Path = DASHBOARD_TOKEN) -> str:
+    if path.exists():
+        token = path.read_text(encoding="utf-8").strip()
+        if len(token) < 32:
+            raise RuntimeError("dashboard token file is invalid; remove it and restart to create a new token")
+        return token
+    token = secrets.token_urlsafe(36)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(path, token + "\n")
+    os.chmod(path, 0o600)
+    return token
+
+
+def create_dashboard_server(
+    *, token: str, policy_path: Path = Path("/etc/focusguard/policy.json"),
+    focus_state: Path = DEFAULT_STATE, host: str = "127.0.0.1", port: int = 8765,
+    apply: Callable | None = None,
+) -> ThreadingHTTPServer:
+    if host not in {"127.0.0.1", "::1"}:
+        raise ValueError("dashboard is loopback-only; remote binding is not supported")
+    if len(token) < 32:
+        raise ValueError("dashboard token must contain at least 32 characters")
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "FocusGuardDashboard/1"
+
+        def log_message(self, fmt, *args):
+            return
+
+        def _json(self, status: int, value: dict):
+            payload = json.dumps(value).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def _authorized(self) -> bool:
+            host_header = self.headers.get("Host", "")
+            if not (host_header.startswith("127.0.0.1:") or host_header.startswith("localhost:") or host_header.startswith("[::1]:")):
+                self._json(403, {"error": "invalid local Host header"})
+                return False
+            supplied = self.headers.get("Authorization", "")
+            expected = "Bearer " + token
+            if not secrets.compare_digest(supplied, expected):
+                self._json(401, {"error": "dashboard token required"})
+                return False
+            return True
+
+        def _read_body(self) -> dict:
+            raw_length = self.headers.get("Content-Length", "0")
+            if not raw_length.isdigit() or int(raw_length) > 4096:
+                raise ValueError("request body is invalid or too large")
+            raw = self.rfile.read(int(raw_length))
+            value = json.loads(raw or b"{}")
+            if not isinstance(value, dict):
+                raise ValueError("request body must be a JSON object")
+            return value
+
+        def do_GET(self):
+            path = urlparse(self.path).path
+            if path == "/":
+                payload = DASHBOARD_HTML.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+            if path != "/api/status":
+                self._json(404, {"error": "not found"})
+                return
+            if not self._authorized():
+                return
+            try:
+                policy = Policy.load(policy_path) if policy_path.exists() else Policy()
+                session = focus_status(state_path=focus_state)
+                self._json(200, {
+                    "enabled_categories": sorted(policy.enabled_categories),
+                    "domain_counts": {key: len(value) for key, value in policy.categories.items()},
+                    "custom_domain_count": len(policy.custom_domains),
+                    "focus_session": session,
+                })
+            except (OSError, ValueError, RuntimeError) as exc:
+                self._json(500, {"error": str(exc)})
+
+        def do_POST(self):
+            if not self._authorized():
+                return
+            path = urlparse(self.path).path
+            try:
+                data = self._read_body()
+                policy = Policy.load(policy_path) if policy_path.exists() else Policy()
+                if path == "/api/categories":
+                    for category in ("social", "entertainment"):
+                        enabled = data.get(category)
+                        if type(enabled) is not bool:
+                            raise ValueError(f"{category} must be true or false")
+                        if enabled:
+                            policy.enabled_categories.add(category)
+                        else:
+                            policy.enabled_categories.discard(category)
+                    policy.save(policy_path)
+                    if apply:
+                        apply(policy)
+                    else:
+                        from .enforcement import apply_active_policy
+                        apply_active_policy(policy)
+                    self._json(200, {"ok": True, "enabled_categories": sorted(policy.enabled_categories)})
+                    return
+                if path == "/api/focus/start":
+                    minutes = data.get("minutes")
+                    session = start_focus(policy, minutes, policy_path=policy_path,
+                                           state_path=focus_state, **({"apply": apply} if apply else {}))
+                    self._json(200, {"ok": True, "focus_session": session})
+                    return
+                if path == "/api/focus/stop":
+                    stopped = stop_focus(policy, policy_path=policy_path, state_path=focus_state,
+                                          **({"apply": apply} if apply else {}))
+                    self._json(200, {"ok": True, "stopped": stopped})
+                    return
+                self._json(404, {"error": "not found"})
+            except (OSError, ValueError, RuntimeError, TypeError) as exc:
+                self._json(400, {"error": str(exc)})
+
+    return ThreadingHTTPServer((host, port), Handler)
+
+
+def serve_dashboard(*, token_path: Path = DASHBOARD_TOKEN, port: int = 8765) -> None:
+    token = load_or_create_token(token_path)
+    server = create_dashboard_server(token=token, port=port)
+    print(f"FocusGuard dashboard: http://127.0.0.1:{port}")
+    print(f"Dashboard access token: {token}")
+    print("Keep this token private. Press Ctrl+C to stop.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
