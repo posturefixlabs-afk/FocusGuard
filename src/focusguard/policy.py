@@ -33,9 +33,11 @@ class Policy:
     def __post_init__(self) -> None:
         if not isinstance(self.categories, dict):
             raise ValueError("categories must be an object")
+        if any(not isinstance(category, str) for category in self.categories):
+            raise ValueError("category names must be strings")
         unknown_categories = set(self.categories) - SUPPORTED_CATEGORIES
         if unknown_categories:
-            raise ValueError(f"unsupported categories: {', '.join(sorted(map(str, unknown_categories)))}")
+            raise ValueError(f"unsupported categories: {', '.join(sorted(unknown_categories))}")
 
         validated_categories = {
             category: _validated_domains(values, f"categories.{category}")
@@ -49,9 +51,11 @@ class Policy:
             self.enabled_categories, (list, tuple, set, frozenset)
         ):
             raise ValueError("enabled_categories must be a collection")
+        if any(not isinstance(category, str) for category in self.enabled_categories):
+            raise ValueError("enabled category names must be strings")
         unknown_enabled = set(self.enabled_categories) - SUPPORTED_CATEGORIES
         if unknown_enabled:
-            raise ValueError(f"unsupported enabled categories: {', '.join(sorted(map(str, unknown_enabled)))}")
+            raise ValueError(f"unsupported enabled categories: {', '.join(sorted(unknown_enabled))}")
         self.enabled_categories = set(self.enabled_categories) | MANDATORY_CATEGORIES
         self.custom_domains = _validated_domains(self.custom_domains, "custom_domains")
 
@@ -93,11 +97,11 @@ class Policy:
         custom = data.get("custom_domains", [])
         if not isinstance(categories, dict):
             raise ValueError("categories must be an object")
-        if not isinstance(enabled, list):
-            raise ValueError("enabled_categories must be a JSON array")
+        if not isinstance(enabled, list) or any(not isinstance(item, str) for item in enabled):
+            raise ValueError("enabled_categories must be a JSON array of strings")
         if not isinstance(custom, list):
             raise ValueError("custom_domains must be a JSON array")
-        return cls(categories=categories, enabled_categories=set(enabled), custom_domains=set(custom))
+        return cls(categories=categories, enabled_categories=set(enabled), custom_domains=custom)
 
     @classmethod
     def load(cls, path: Path) -> "Policy":
