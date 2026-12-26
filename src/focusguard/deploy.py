@@ -20,7 +20,7 @@ BACKUP_DIR = Path("/var/lib/focusguard/config-backups")
 def preflight() -> dict[str, bool]:
     return {
         "root": os.geteuid() == 0,
-        "systemd": Path("/run/systemd/system").exists(),
+        "systemd": Path("/run/systemd/system").exists(),\n        "networkmanager": Path("/run/NetworkManager").exists() and shutil.which("nmcli") is not None,
         "dnsmasq": shutil.which("dnsmasq") is not None,
         "nft": shutil.which("nft") is not None,
         "firefox": shutil.which("firefox") is not None,
