@@ -11,6 +11,7 @@ from .domains import normalize_domain
 from .feeds import parse_verified_feed
 from .hosts import BEGIN, apply_hosts, rollback_hosts
 from .networkmanager import activate_networkmanager, rollback_networkmanager
+from .systemd_resolved import activate_systemd_resolved, rollback_systemd_resolved
 from .policy import Policy, default_policy
 
 CONFIG = Path("/etc/focusguard/policy.json")
@@ -119,6 +120,20 @@ def command_network_rollback(_: argparse.Namespace) -> int:
     print("Restored the previous NetworkManager DNS configuration.")
     return 0
 
+def command_resolved_activate(_: argparse.Namespace) -> int:
+    require_root()
+    activate_systemd_resolved(load_policy())
+    print("systemd-resolved DNS filtering activated and verified.")
+    print("Rollback command: sudo focusguard resolved-rollback")
+    return 0
+
+
+def command_resolved_rollback(_: argparse.Namespace) -> int:
+    require_root()
+    rollback_systemd_resolved()
+    print("Restored the previous systemd-resolved configuration.")
+    return 0
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="focusguard", description="Linux website-blocking engine")
@@ -133,6 +148,8 @@ def build_parser() -> argparse.ArgumentParser:
         ("rollback", command_rollback, "restore the original /etc/hosts backup"),
         ("network-activate", command_network_activate, "activate NetworkManager DNS filtering with automatic failure rollback"),
         ("network-rollback", command_network_rollback, "restore the previous NetworkManager DNS configuration"),
+        ("resolved-activate", command_resolved_activate, "activate dedicated systemd-resolved DNS filtering"),
+        ("resolved-rollback", command_resolved_rollback, "restore the previous systemd-resolved configuration"),
     ]
     for name, handler, help_text in commands:
         command = sub.add_parser(name, help=help_text)
