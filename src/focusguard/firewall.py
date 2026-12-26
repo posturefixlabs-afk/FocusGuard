@@ -151,6 +151,8 @@ def rollback_firewall(
         state = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"firewall activation state is invalid: {exc}") from exc
+    if not isinstance(state, dict):
+        raise RuntimeError("firewall activation state must be a JSON object")
     expected = {
         "family": "inet", "table": "focusguard",
         "service_path": str(service_path), "backup_path": str(backup_path),
