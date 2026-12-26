@@ -113,8 +113,14 @@ Automated CI validates code paths in GitHub's Ubuntu runner. It does not prove c
 
 ### Target-machine integration evidence (Linux Mint, 2026-12-26)
 
-The systemd-resolved backend was activated on the target Linux Mint machine. A configured test domain returned the blocking answers for both IPv4 and IPv6; `example.com` resolved normally and outbound IP connectivity remained available. The rollback command was then run and verified: the dedicated dnsmasq service became inactive, the global resolver override disappeared, Wi-Fi DNS returned to `192.168.18.1`, and the test domain no longer resolved.
+The systemd-resolved backend was exercised on the target Linux Mint machine using the committed 76,831-domain adult policy.
 
-This verifies one live activation and rollback cycle. Reboot persistence, automatic recovery after network reconnection, browser policy pickup and live firewall enforcement remain untested. Phase 1 should not be described as tamper-resistant or fully accepted until those remaining checks are either completed or explicitly excluded from its release scope.
+- **Activation and DNS behavior:** activation reported successful verification. The configured test domain returned `0.0.0.0` for A and `::` for AAAA. `example.com` resolved normally, and outbound connectivity to `1.1.1.1` succeeded with no packet loss in the three-packet check.
+- **Rollback:** rollback restored the previous systemd-resolved configuration. The dedicated dnsmasq service became inactive, the global resolver override disappeared, Wi-Fi DNS returned to `192.168.18.1`, and `example.com` resolved normally.
+- **Reboot persistence:** with filtering deliberately left active, the machine was rebooted. After startup, the dnsmasq service was still enabled and active, global DNS still routed through `127.0.0.1`, the test domain remained blocked for A and AAAA, `example.com` resolved, and outbound connectivity succeeded with no packet loss in the three-packet check.
+- **Wi-Fi reconnection:** the active `Home` Wi-Fi profile was disconnected and reconnected through NetworkManager. The connection returned successfully; dnsmasq remained active, global DNS remained routed through `127.0.0.1`, both test DNS families remained blocked, `example.com` resolved and outbound connectivity succeeded with no packet loss in the three-packet check.
+- **Automated verification:** 90 tests passed locally on commit `e642f89` before the subsequent `.gitignore`-only commit; `pip check` reported no broken requirements. GitHub Actions also passed 90 tests on `e642f89`. The later `.gitignore` commit did not change application code.
+
+These results establish activation/rollback, reboot persistence and same-profile Wi-Fi reconnection on one Linux Mint machine. They do **not** establish recovery when switching to a different network or when DHCP advertises different upstream DNS servers. Browser policy pickup, live firewall enforcement and resistance to DoH/VPN/proxy bypass also remain unverified. The backend's upstream DNS addresses are static unless explicitly reconfigured. Do not describe Phase 1 as tamper-resistant or universally bypass-proof.
 
 See [the Linux security model](docs/linux-phase1-security-model.md) for the protection layers, limitations and acceptance evidence.
