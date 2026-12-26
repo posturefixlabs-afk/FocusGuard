@@ -20,7 +20,8 @@ def test_refreshes_resolved_config_preserving_upstreams_and_restarts(tmp_path):
     def runner(args, **kwargs):
         calls.append(args)
         if args[0] == "resolvectl":
-            return CompletedProcess(args, 0, "new.example: 0.0.0.0\n", "")
+            address = "0.0.0.0" if "--type=A" in args else "::"
+            return CompletedProcess(args, 0, f"new.example: {address}\n", "")
         return CompletedProcess(args, 0, "", "")
 
     backend = apply_active_policy(
@@ -32,6 +33,34 @@ def test_refreshes_resolved_config_preserving_upstreams_and_restarts(tmp_path):
     assert "server=149.112.112.112" in rendered
     assert "address=/new.example/#" in rendered
     assert calls[0] == ["systemctl", "restart", "focusguard-dnsmasq.service"]
+    assert calls[1] == ["resolvectl", "query", "--type=A", "new.example"]
+    assert calls[2] == ["resolvectl", "query", "--type=AAAA", "new.example"]
+
+
+def test_refresh_accepts_systemd_resolved_nodata_for_sinkhole_records(tmp_path):
+    state = tmp_path / RESOLVED_STATE_REL
+    state.parent.mkdir(parents=True)
+    state.write_text("{}")
+    config = tmp_path / DNSMASQ_CONF_REL
+    config.parent.mkdir(parents=True)
+    config.write_text("server=1.1.1.1\naddress=/old.example/#\n")
+    calls = []
+
+    def runner(args, **kwargs):
+        calls.append(args)
+        if args[0] == "resolvectl":
+            return CompletedProcess(
+                args, 1, "",
+                "new.example: resolve call failed: Name 'new.example' does not have any RR of the requested type",
+            )
+        return CompletedProcess(args, 0, "", "")
+
+    backend = apply_active_policy(
+        Policy(categories={"adult": {"new.example"}}), root=tmp_path, runner=runner, manage_system=True
+    )
+
+    assert backend == "systemd-resolved"
+    assert [call[2] for call in calls if call[0] == "resolvectl"] == ["--type=A", "--type=AAAA"]
 
 
 def test_refresh_refuses_ambiguous_backend_state(tmp_path):
@@ -54,7 +83,7 @@ def test_refresh_rolls_resolved_config_back_when_verification_fails(tmp_path):
 
     def runner(args, **kwargs):
         if args[0] == "resolvectl":
-            return CompletedProcess(args, 1, "", "not found")
+            return CompletedProcess(args, 1, "", "DNS server unavailable")
         return CompletedProcess(args, 0, "", "")
 
     with pytest.raises(RuntimeError, match="verification failed"):
