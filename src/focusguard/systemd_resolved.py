@@ -135,7 +135,10 @@ def _check_conflicts(root: Path) -> None:
             if not line or line.startswith(("#", ";")) or "=" not in line:
                 continue
             key, value = (part.strip() for part in line.split("=", 1))
-            if key.lower() in {"dns", "domains"} and value:
+            normalized_key = key.lower()
+            if (normalized_key in {"dns", "domains", "dnsstublistenerextra"} and value) or (
+                normalized_key == "dnsstublistener" and value.lower() != "yes"
+            ):
                 raise RuntimeError(
                     f"conflicting systemd-resolved setting in {path}: {key}; "
                     "review existing DNS configuration before enabling FocusGuard"
@@ -191,6 +194,8 @@ def activate_systemd_resolved(
     records: list[dict] = []
     try:
         for target, rendered in targets:
+            if target.is_symlink():
+                raise RuntimeError(f"refusing to replace symlink configuration: {target}")
             if target.exists() and "# Managed by FocusGuard." not in target.read_text(encoding="utf-8"):
                 raise RuntimeError(f"refusing to overwrite unmanaged configuration: {target}")
             backup = root / BACKUP_REL / target.relative_to(root)
