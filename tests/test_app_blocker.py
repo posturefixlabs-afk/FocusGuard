@@ -8,7 +8,10 @@ import focusguard.app_blocker as blocker
 
 
 def test_add_remove_apps_and_lock_to_one_nonroot_user(tmp_path, monkeypatch):
-    monkeypatch.setattr(blocker.pwd, "getpwnam", lambda name: SimpleNamespace(pw_uid=1000, pw_name=name))
+    monkeypatch.setattr(
+        blocker.pwd, "getpwnam",
+        lambda name: SimpleNamespace(pw_uid=1000 if name == "daniel" else 1001, pw_name=name),
+    )
     path = tmp_path / "apps.json"
     config = blocker.add_blocked_app("firefox", "daniel", path=path)
     assert config["target_uid"] == 1000
