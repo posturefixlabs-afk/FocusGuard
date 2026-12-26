@@ -29,7 +29,7 @@ User=root
 Group=root
 NoNewPrivileges=true
 ProtectSystem=full
-ProtectHome=true
+ProtectHome=read-only
 PrivateTmp=true
 """
 
