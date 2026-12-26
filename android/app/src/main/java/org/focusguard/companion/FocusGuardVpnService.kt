@@ -46,7 +46,6 @@ class FocusGuardVpnService : VpnService() {
                 .addAddress(VPN_ADDRESS, 32)
                 .addDnsServer(DNS_ADDRESS)
                 .addRoute(DNS_ADDRESS, 32)
-                // Common hard-coded IPv4 DNS resolvers are also routed through the filter.
                 .addRoute("1.1.1.1", 32)
                 .addRoute("1.0.0.1", 32)
                 .addRoute("8.8.8.8", 32)
@@ -172,7 +171,7 @@ class FocusGuardVpnService : VpnService() {
         tunnel = null
         worker?.interrupt()
         worker = null
-        getSharedPreferences(STATUS_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).remove(KEY_ERROR).apply()
+        getSharedPreferences(STATUS_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
