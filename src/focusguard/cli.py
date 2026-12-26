@@ -7,7 +7,8 @@ from pathlib import Path
 import sys
 
 from .deploy import preflight
-from .diagnostics import diagnose_systemd_resolved
+from .runtime import diagnose_active_backend
+from .watchdog import install_watchdog, recover_resolved_service, remove_watchdog
 from .dns import DEFAULT_UPSTREAMS
 from .domains import normalize_domain
 from .feeds import parse_verified_feed
@@ -67,10 +68,13 @@ def command_status(_: argparse.Namespace) -> int:
 
 
 def command_doctor(_: argparse.Namespace) -> int:
-    """Run read-only checks against the active systemd-resolved integration."""
+    """Run read-only checks against the recorded DNS backend."""
     policy = load_policy()
-    print("FocusGuard protection diagnostics (read-only)")
-    checks = diagnose_systemd_resolved(policy, state_path=SYSTEMD_RESOLVED_STATE)
+    backend, checks = diagnose_active_backend(
+        policy, networkmanager_state=NETWORKMANAGER_STATE,
+        resolved_state=SYSTEMD_RESOLVED_STATE,
+    )
+    print(f"FocusGuard protection diagnostics (read-only; backend: {backend})")
     failed = 0
     for name, passed, detail in checks:
         state = "PASS" if passed else "FAIL"
@@ -78,6 +82,28 @@ def command_doctor(_: argparse.Namespace) -> int:
         failed += not passed
     print(f"Result: {len(checks) - failed}/{len(checks)} checks passed")
     return 1 if failed else 0
+
+
+def command_watchdog(_: argparse.Namespace) -> int:
+    """Perform conservative service-only recovery for systemd-resolved."""
+    require_root()
+    passed, detail = recover_resolved_service(state_path=SYSTEMD_RESOLVED_STATE)
+    print(f"[{'OK' if passed else 'WARN'}] {detail}")
+    return 0 if passed else 1
+
+
+def command_install_watchdog(_: argparse.Namespace) -> int:
+    require_root()
+    install_watchdog()
+    print("FocusGuard watchdog timer installed and enabled (checks every two minutes).")
+    return 0
+
+
+def command_remove_watchdog(_: argparse.Namespace) -> int:
+    require_root()
+    remove_watchdog()
+    print("FocusGuard watchdog timer removed; previous unit files restored where backed up.")
+    return 0
 
 
 def command_add(args: argparse.Namespace) -> int:
@@ -164,6 +190,9 @@ def build_parser() -> argparse.ArgumentParser:
         ("init", command_init, "create the system policy"),
         ("status", command_status, "show current protection status"),
         ("doctor", command_doctor, "run read-only live protection diagnostics"),
+        ("watchdog", command_watchdog, "recover an inactive dedicated DNS service"),
+        ("watchdog-install", command_install_watchdog, "install the periodic DNS recovery timer"),
+        ("watchdog-remove", command_remove_watchdog, "remove the periodic DNS recovery timer"),
         ("add", command_add, "add a domain to a category"),
         ("import-feed", command_import_feed, "import a locally reviewed SHA-256-verified domain feed"),
         ("apply", command_apply, "apply the policy to /etc/hosts"),
