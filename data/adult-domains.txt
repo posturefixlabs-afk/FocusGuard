@@ -1,6 +1,6 @@
 # FocusGuard adult-domain blocklist
 # Generated from pinned source snapshots; see data/adult-sources.json and docs/adult-blocklist.md
-# Domains: 76836
+# Domains: 76831
 0.oldgyhogola.com
 0.xd-cdn.com
 0.xxx-cdn.com
@@ -100,7 +100,6 @@
 1337x.to
 1337xx.to
 1341.asia-solid.com
-136.243.75.38
 1366xnxx.com
 1377x.to
 13may.soski.tv
@@ -143,7 +142,6 @@
 18.moviesonlinefree.net
 18.ukdevilz.com
 1800800.co.il
-185.63.253.200
 18abused.com
 18adultgames.com
 18and19nudemodels.com
@@ -864,7 +862,6 @@
 50plusmilfs.com
 50x5.fatpicpost.com
 50yearoldsluts.com
-51.89.232.63
 520.jp
 520cc.cc
 520cc.tw
@@ -1004,7 +1001,6 @@
 82xnxx.com
 836mm.live
 8407kb.com
-85.17.187.83
 85074.5i0372.com
 85fd0.syfeeling.com
 85porn.net
@@ -1068,7 +1064,6 @@
 91pornfree608.jinmamedia.com
 91porny.com
 92hm.top
-93.115.61.56
 94ero.com
 999hentai.net
 999hentai.to
