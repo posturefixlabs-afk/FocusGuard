@@ -66,7 +66,7 @@ def diagnose_systemd_resolved(
         checks.append(("blocked-domain test", False, "No blocked domains are configured"))
     else:
         domain = domains[0]
-        blocked = execute(["resolvectl", "query", "--type=A", domain])
+        blocked = execute(["getent", "ahostsv4", domain])
         if isinstance(blocked, tuple):
             checks.append(("blocked-domain test", False, blocked[1]))
         else:
@@ -79,7 +79,7 @@ def diagnose_systemd_resolved(
                 f"{domain} did not return the expected 0.0.0.0 answer",
             ))
 
-    allowed = execute(["resolvectl", "query", "--type=A", "example.com"])
+    allowed = execute(["getent", "ahostsv4", "example.com"])
     if isinstance(allowed, tuple):
         checks.append(("normal-DNS test", False, allowed[1]))
     else:
