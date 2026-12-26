@@ -3,6 +3,7 @@
 from __future__ import annotations
 import argparse
 import os
+import shutil
 from pathlib import Path
 import sys
 
@@ -128,8 +129,9 @@ def command_watchdog(_: argparse.Namespace) -> int:
 
 def command_install_watchdog(_: argparse.Namespace) -> int:
     require_root()
-    install_watchdog()
-    print("FocusGuard watchdog timer installed and enabled (checks every two minutes).")
+    executable = shutil.which(sys.argv[0]) or shutil.which("focusguard") or str(Path(sys.argv[0]).resolve())
+    install_watchdog(executable=executable)
+    print("FocusGuard watchdog timer installed and enabled (checks every minute).")
     return 0
 
 
