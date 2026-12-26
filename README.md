@@ -48,7 +48,7 @@ A reviewed snapshot is maintained in this repository. Its five immutable source 
 python tools/build_adult_blocklist.py
 ```
 
-The current committed snapshot contains 76,836 unique domains. Its expected SHA-256 is recorded in the manifest. Review the source and attribution documentation in [docs/adult-blocklist.md](docs/adult-blocklist.md) before importing it. To import this exact reviewed snapshot:
+The current committed snapshot contains 76,831 unique domains. Its expected SHA-256 is recorded in the manifest. Review the source and attribution documentation in [docs/adult-blocklist.md](docs/adult-blocklist.md) before importing it. To import this exact reviewed snapshot:
 
 ```bash
 sudo focusguard import-feed data/adult-domains.txt --sha256 e18509a5549080ab5aac8548e77e45591b064f06b6c2d580b44318d446381e0a --category adult
