@@ -6,6 +6,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -198,10 +200,24 @@ class MainActivity : Activity() {
     }
 
     private fun refreshLocalState() {
-        val enabled = getSharedPreferences(FocusGuardVpnService.STATUS_PREFS, MODE_PRIVATE)
-            .getBoolean(FocusGuardVpnService.KEY_RUNNING, false)
-        protectionStatus.text = if (enabled) "You are protected" else "Protection is off"
-        protectionStatus.setTextColor(if (enabled) Color.rgb(50, 220, 170) else Color.WHITE)
+        val prefs = getSharedPreferences(FocusGuardVpnService.STATUS_PREFS, MODE_PRIVATE)
+        val serviceRunning = prefs.getBoolean(FocusGuardVpnService.KEY_RUNNING, false)
+        val vpnTransportActive = getSystemService(ConnectivityManager::class.java).allNetworks.any { network ->
+            getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        val enabled = serviceRunning && vpnTransportActive
+        protectionStatus.text = when {
+            enabled -> "You are protected"
+            serviceRunning -> "VPN status unverified — not protected"
+            prefs.contains(FocusGuardVpnService.KEY_LAST_ERROR) -> "Protection failed to start"
+            else -> "Protection is off"
+        }
+        protectionStatus.setTextColor(
+            if (enabled) Color.rgb(50, 220, 170)
+            else if (serviceRunning) Color.rgb(255, 190, 80)
+            else Color.WHITE
+        )
         protectionButton.text = if (enabled) "Turn protection off" else "Enable protection"
         adultSwitch.setOnCheckedChangeListener(null)
         adultSwitch.isChecked = policy.adultProtectionEnabled()
