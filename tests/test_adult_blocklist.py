@@ -19,13 +19,17 @@ def test_adult_feed_matches_manifest_and_core_importer():
     assert content.endswith(b"\n")
 
 
-def test_manifest_has_five_pinned_sources_and_excludes_snuff():
+def test_manifest_has_expanded_pinned_sources_and_excludes_snuff():
     manifest = json.loads((ROOT / "data/adult-sources.json").read_text(encoding="utf-8"))
 
-    assert len(manifest["sources"]) == 5
+    assert len(manifest["sources"]) >= 7
     assert all(len(source["commit"]) == 40 for source in manifest["sources"])
+    assert {"hagezi-nsfw", "shadowwhisperer-adult"} <= {
+        source["key"] for source in manifest["sources"]
+    }
     assert all("snuff" not in source["path"].lower() for source in manifest["sources"])
     assert manifest["excluded_sources"][0]["path"] == "snuff-hosts"
+    assert "xvideos.com" in manifest["required_domains"]
 
 
 def test_core_parser_handles_multiple_hosts_and_normalizes_domains():
