@@ -64,6 +64,49 @@ These layers are defence in depth, not a claim of absolute bypass resistance. Ad
 
 ## Acceptance evidence
 
-Automated CI validates deterministic feed generation, policy validation, rendering and rollback logic. On 2026-12-26, the systemd-resolved backend was also activated and rolled back on the target Linux Mint machine. During activation, a configured test domain returned 0.0.0.0 for A and :: for AAAA; example.com resolved normally and outbound IP connectivity remained available. After rollback, the dnsmasq service was inactive, the global DNS override was removed, Wi-Fi DNS returned to 192.168.18.1, and the test domain no longer resolved.
+### Automated tests
 
-This proves one live activation/rollback cycle on that machine. It does not yet prove reboot persistence, recovery after network reconnection, browser policy pickup, firewall persistence or resistance to DoH/VPN bypass. Record those as remaining acceptance checks rather than implying they passed.
+On 2026-12-26, 90 tests passed locally on commit `e642f89`; `pip check` reported no broken requirements. GitHub Actions also passed 90 tests on `e642f89`. The subsequent `.gitignore`-only commit did not change application code. Automated CI validates deterministic feed generation, policy validation, rendering and rollback logic; it is not a substitute for target-machine acceptance.
+
+### Target Linux Mint machine (2026-12-26)
+
+The systemd-resolved backend was tested on the target Linux Mint machine using the committed 76,831-domain adult policy.
+
+**Activation and live DNS checks**
+- Activation reported successful verification.
+- The configured test domain returned `0.0.0.0` for A and `::` for AAAA.
+- `example.com` resolved normally.
+- Outbound connectivity to `1.1.1.1` succeeded with no packet loss in the three-packet check.
+
+**Rollback**
+- The rollback command reported that the previous systemd-resolved configuration was restored.
+- The dedicated dnsmasq service was inactive.
+- The global resolver override disappeared.
+- Wi-Fi DNS returned to `192.168.18.1`.
+- `example.com` resolved normally after rollback.
+
+**Reboot persistence**
+- Filtering was left active before reboot.
+- After reboot, `focusguard-dnsmasq.service` was both enabled and active.
+- Global DNS remained routed through `127.0.0.1`.
+- The configured test domain remained blocked for both A and AAAA.
+- `example.com` resolved normally and outbound connectivity succeeded with no packet loss in the three-packet check.
+
+**Wi-Fi reconnection**
+- The active `Home` Wi-Fi profile was disconnected and reconnected through NetworkManager.
+- NetworkManager reported successful reconnection.
+- The dnsmasq service remained active and global DNS remained routed through `127.0.0.1`.
+- The configured test domain remained blocked for A and AAAA.
+- `example.com` resolved normally and outbound connectivity succeeded with no packet loss in the three-packet check.
+
+### Remaining acceptance work
+
+The target-machine tests establish activation/rollback, reboot persistence and recovery after disconnecting/reconnecting the same Wi-Fi profile. They do not establish:
+- Switching to a different Wi-Fi/network.
+- Recovery when DHCP advertises a different upstream DNS server.
+- Automatic upstream DNS discovery or updates; the current systemd-resolved backend uses explicitly configured static upstream IPs.
+- Browser policy pickup in the actual installed Firefox/Chromium packages.
+- Live nftables enforcement or firewall persistence.
+- Resistance to DoH, DoT, VPN, proxy, tunnel or direct-IP bypasses.
+
+Keep these as open acceptance items. Do not describe Phase 1 as tamper-resistant, universally bypass-proof or fully accepted until the release scope and remaining checks are resolved.
