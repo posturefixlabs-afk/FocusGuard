@@ -44,7 +44,10 @@ def test_dashboard_requires_token_and_serves_local_ui(tmp_path):
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
     try:
-        assert "FocusGuard" in request(base + "/").read().decode()
+        page = request(base + "/")
+        assert "FocusGuard" in page.read().decode()
+        assert page.headers["X-Frame-Options"] == "DENY"
+        assert page.headers["X-Content-Type-Options"] == "nosniff"
         with pytest.raises(urllib.error.HTTPError) as error:
             request(base + "/api/status")
         assert error.value.code == 401
