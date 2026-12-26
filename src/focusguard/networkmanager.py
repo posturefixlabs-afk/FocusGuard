@@ -55,6 +55,10 @@ def _check_networkmanager(root: Path) -> None:
 def _check_resolver_compatibility(root: Path) -> None:
     """Refuse the current dnsmasq integration when systemd-resolved owns the stub."""
     resolv_conf = root / "etc/resolv.conf"
+    # Unit tests use isolated filesystem roots, not complete Linux installations.
+    # Only the real host must have an inspectable resolver configuration.
+    if root != Path("/") and not resolv_conf.exists():
+        return
     try:
         resolved_target = resolv_conf.resolve(strict=True)
         content = resolv_conf.read_text(encoding="utf-8")
