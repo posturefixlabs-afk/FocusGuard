@@ -41,6 +41,8 @@ def install_reviewed_configs(policy: Policy, *, root: Path = Path("/")) -> list[
     var = root / "var/lib/focusguard"
     backup_dir = var / "config-backups"
     state_path = var / "config-deployment-state.json"
+    if (var / "firewall-state.json").exists():
+        raise RuntimeError("roll back the active FocusGuard firewall before reinstalling generated configuration files")
     configs = {
         etc / "focusguard/dnsmasq.conf": render_dnsmasq_config(policy.effective_domains()),
         etc / "focusguard/firewall.nft": render_nftables_rules(),
