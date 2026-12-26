@@ -1,8 +1,8 @@
 # FocusGuard Android Companion
 
 The companion app remotely manages a FocusGuard Linux host on the same trusted
-LAN. It supports status refresh, optional category toggles, timed focus sessions and management
-of the Linux host's application process blocklist. It does not yet perform
+LAN. It supports status refresh, category toggles, custom blocked domains, timed focus sessions
+and management of the Linux host's application process blocklist. It does not yet perform
 on-device Android blocking.
 
 ## Secure pairing
