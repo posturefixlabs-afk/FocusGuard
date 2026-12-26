@@ -54,8 +54,6 @@ def _check_networkmanager(root: Path) -> None:
 
 def _check_resolver_compatibility(root: Path) -> None:
     """Refuse the current dnsmasq integration when systemd-resolved owns the stub."""
-    if root != Path("/"):
-        return
     resolv_conf = root / "etc/resolv.conf"
     try:
         resolved_target = resolv_conf.resolve(strict=True)
