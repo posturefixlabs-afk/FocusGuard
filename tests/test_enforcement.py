@@ -24,7 +24,7 @@ def test_refreshes_resolved_config_preserving_upstreams_and_restarts(tmp_path):
         return CompletedProcess(args, 0, "", "")
 
     backend = apply_active_policy(
-        Policy(categories={"adult": {"new.example"}}), root=tmp_path, runner=runner
+        Policy(categories={"adult": {"new.example"}}), root=tmp_path, runner=runner, manage_system=True
     )
     rendered = config.read_text()
     assert backend == "systemd-resolved"
@@ -37,7 +37,7 @@ def test_refreshes_resolved_config_preserving_upstreams_and_restarts(tmp_path):
 def test_refresh_refuses_ambiguous_backend_state(tmp_path):
     (tmp_path / NM_STATE_REL).parent.mkdir(parents=True)
     (tmp_path / NM_STATE_REL).write_text("{}")
-    (tmp_path / RESOLVED_STATE_REL).parent.mkdir(parents=True)
+    (tmp_path / RESOLVED_STATE_REL).parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / RESOLVED_STATE_REL).write_text("{}")
     with pytest.raises(RuntimeError, match="exactly one"):
         apply_active_policy(Policy(categories={"adult": {"a.example"}}), root=tmp_path)
@@ -59,7 +59,7 @@ def test_refresh_rolls_resolved_config_back_when_verification_fails(tmp_path):
 
     with pytest.raises(RuntimeError, match="verification failed"):
         apply_active_policy(
-            Policy(categories={"adult": {"new.example"}}), root=tmp_path, runner=runner
+            Policy(categories={"adult": {"new.example"}}), root=tmp_path, runner=runner, manage_system=True
         )
     assert config.read_text() == original
 
