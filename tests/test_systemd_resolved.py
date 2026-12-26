@@ -58,7 +58,7 @@ def test_rollback_restores_original_and_removes_new_files(tmp_path, monkeypatch)
     sr.activate_systemd_resolved(adult_policy(), root=tmp_path)
     sr.rollback_systemd_resolved(root=tmp_path)
     assert original.read_text() == "# Managed by FocusGuard.\n# original fixture\n"
-    assert not (tmp_path / sr.DNSMASQ_CONF_REL).exists()
+    assert original.exists()
     assert not (tmp_path / sr.SERVICE_REL).exists()
     assert not (tmp_path / sr.STATE_REL).exists()
 
@@ -84,3 +84,34 @@ def test_activation_refuses_non_root(tmp_path, monkeypatch):
     monkeypatch.setattr(sr.os, "geteuid", lambda: 1000)
     with pytest.raises(PermissionError):
         sr.activate_systemd_resolved(adult_policy(), root=tmp_path)
+
+
+
+def test_partial_file_write_failure_restores_prior_state(tmp_path, monkeypatch):
+    monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
+    real_write = sr.atomic_write
+    calls = 0
+
+    def failing_write(path, content):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("simulated disk failure")
+        return real_write(path, content)
+
+    monkeypatch.setattr(sr, "atomic_write", failing_write)
+    with pytest.raises(OSError, match="simulated disk failure"):
+        sr.activate_systemd_resolved(adult_policy(), root=tmp_path)
+    assert not (tmp_path / sr.RESOLVED_DROPIN_REL).exists()
+    assert not (tmp_path / sr.DNSMASQ_CONF_REL).exists()
+    assert not (tmp_path / sr.STATE_REL).exists()
+
+
+def test_activation_refuses_unmanaged_target_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
+    target = tmp_path / sr.SERVICE_REL
+    target.parent.mkdir(parents=True)
+    target.write_text("[Unit]\\nDescription=Someone else's DNS service\\n")
+    with pytest.raises(RuntimeError, match="unmanaged configuration"):
+        sr.activate_systemd_resolved(adult_policy(), root=tmp_path)
+    assert "Someone else's" in target.read_text()
