@@ -4,6 +4,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import pwd
 from pathlib import Path
 import shutil
 import subprocess
@@ -58,7 +59,7 @@ def render_dnsmasq_config(
         "# Managed by FocusGuard.",
         "no-resolv", "no-hosts", "bind-interfaces",
         "listen-address=127.0.0.1", "port=53", "cache-size=10000",
-        "domain-needed", "bogus-priv", "stop-dns-rebind",
+        "domain-needed", "bogus-priv", "stop-dns-rebind", "user=dnsmasq",
     ]
     lines.extend(f"server={server}" for server in servers)
     for domain in normalized:
@@ -104,6 +105,10 @@ def _check_host(root: Path) -> None:
     for executable in ("dnsmasq", "systemctl", "resolvectl"):
         if shutil.which(executable) is None:
             raise RuntimeError(f"{executable} is required for systemd-resolved integration")
+    try:
+        pwd.getpwnam("dnsmasq")
+    except KeyError as exc:
+        raise RuntimeError("the dnsmasq system account is required for safe upstream DNS filtering") from exc
     active = subprocess.run(
         ["systemctl", "is-active", "--quiet", "systemd-resolved"],
         check=False, capture_output=True, text=True,
@@ -242,9 +247,10 @@ def activate_systemd_resolved(
             # Verify both address families explicitly. A generic query can hide
             # a leak in the other family or return only one RR type.
             for record_type, expected_address in (("A", "0.0.0.0"), ("AAAA", "::")):
+                family = "ahostsv4" if record_type == "A" else "ahostsv6"
                 result = _run(
                     runner,
-                    ["resolvectl", "query", f"--type={record_type}", domain],
+                    ["getent", family, domain],
                     check=False,
                 )
                 if result.returncode or expected_address not in result.stdout:

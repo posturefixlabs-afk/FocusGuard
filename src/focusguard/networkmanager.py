@@ -9,6 +9,7 @@ from __future__ import annotations
 import configparser
 import json
 import os
+import pwd
 from pathlib import Path
 import shutil
 import subprocess
@@ -31,7 +32,10 @@ def render_nm_config() -> str:
 def render_nm_dnsmasq_config(domains: set[str]) -> str:
     """Render NetworkManager's dnsmasq snippet; upstream DNS remains NM-managed."""
     normalized = sorted({normalize_domain(item) for item in domains})
-    lines = ["# Managed by FocusGuard; NetworkManager supplies upstream DNS."]
+    lines = [
+        "# Managed by FocusGuard; NetworkManager supplies upstream DNS.",
+        "user=dnsmasq",
+    ]
     for domain in normalized:
         lines.append(f"address=/{domain}/#")
     return "\n".join(lines) + "\n"
@@ -50,6 +54,10 @@ def _check_networkmanager(root: Path) -> None:
             raise RuntimeError("nmcli is required for NetworkManager integration")
         if shutil.which("dnsmasq") is None:
             raise RuntimeError("dnsmasq is required for NetworkManager's DNS filtering plugin")
+        try:
+            pwd.getpwnam("dnsmasq")
+        except KeyError as exc:
+            raise RuntimeError("the dnsmasq system account is required for safe upstream DNS filtering") from exc
 
 
 def _check_resolver_compatibility(root: Path) -> None:

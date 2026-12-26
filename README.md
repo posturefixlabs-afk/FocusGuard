@@ -24,7 +24,7 @@ FocusGuard is a personal website-blocking project. Phase 1 targets Linux Mint; A
 ```bash
 git clone https://github.com/posturefixlabs-afk/FocusGuard.git
 cd FocusGuard
-git switch feature/linux-phase1-complete
+git switch feature/phase2-protection-diagnostics
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e . pytest
@@ -68,7 +68,14 @@ First inspect the machine and policy:
 
 ```bash
 focusguard status
+focusguard doctor
 ```
+
+`focusguard doctor` selects the recorded DNS backend and performs read-only
+checks. For systemd-resolved it checks service activity, global resolver
+routing, a blocked-domain answer and normal DNS. For NetworkManager it checks
+the local resolver route and blocked/normal lookups. It refuses ambiguous
+state where both backend manifests exist. It never changes the system.
 
 For a host using NetworkManager's dnsmasq plugin, use:
 
@@ -83,6 +90,24 @@ For a host whose `/etc/resolv.conf` uses the systemd-resolved stub at `127.0.0.5
 sudo focusguard resolved-activate
 sudo focusguard resolved-rollback
 ```
+
+For the systemd-resolved backend, an optional conservative watchdog can restart
+only the dedicated dnsmasq service if it becomes inactive. It does not rewrite
+DNS routes or configuration and does not attempt recovery for the
+NetworkManager backend. Install or remove it explicitly:
+
+```bash
+sudo focusguard watchdog-install
+sudo systemctl status focusguard-watchdog.timer
+sudo focusguard watchdog-remove
+```
+
+The timer checks every minute. In systemd-resolved mode it can restart only
+the dedicated dnsmasq service if it becomes inactive. In NetworkManager mode
+it runs read-only DNS checks and issues `nmcli general reload` only when a
+check fails; it does not restart NetworkManager or rewrite connection profiles.
+This is recovery, not tamper protection: a privileged user can disable it, and
+it cannot repair an invalid upstream network or defeat a VPN/proxy bypass.
 
 Do not run both DNS backends together. The systemd-resolved backend installs a dedicated loopback-only dnsmasq service and routes the global DNS domain to it while retaining the systemd-resolved stub listener. Its default upstreams are Cloudflare DNS (1.1.1.1 and 1.0.0.1); choose another provider with repeatable `--upstream` options:
 
@@ -104,6 +129,120 @@ sudo focusguard rollback
 The deployment module can generate managed Firefox and Chromium policies and a reviewable nftables rules file. These artifacts are not automatically applied by DNS activation. Browser policy locations vary between distro packages, Snap, Flatpak and vendor builds; verify that the actual installed browser reads the policy before relying on it.
 
 The nftables rules only restrict conventional outbound TCP/UDP DNS on port 53. They are not a complete encrypted-DNS, VPN, proxy or tunnel defence and are not automatically loaded into the live firewall.
+
+## Optional application blocking
+
+The Linux app blocker can terminate selected processes owned by one non-root
+desktop account. It matches the Linux process `comm` field (1–15 characters),
+not executable paths; inspect a process with `ps -o comm= -p PID` before
+adding it. It does not kill system services or processes belonging to other
+users. Choose names carefully; do not block shells, terminals or essential
+desktop components.
+
+```bash
+sudo focusguard app-block-add firefox
+sudo focusguard app-block-add vlc
+sudo focusguard app-block-list
+sudo focusguard app-blocker-install
+sudo focusguard app-block-remove vlc
+sudo focusguard app-blocker-remove
+```
+
+When invoked through `sudo`, the default target is `SUDO_USER`; use
+`--user USERNAME` to choose explicitly. The service runs with only the
+`CAP_KILL` capability, checks the configured user's process table once per
+second, and reloads the list while running. A matched process receives
+SIGTERM and then SIGKILL after a short grace period. This is intentionally
+opt-in: it can cause unsaved work to be lost. A user with administrator/root
+access can disable or bypass it, and alternate executable names can evade
+process-name matching.
+
+## Local management dashboard
+
+Start the authenticated, loopback-only dashboard from a terminal:
+
+```bash
+sudo focusguard dashboard
+```
+
+Open `http://127.0.0.1:8765` on the same computer and enter the access token
+printed in the terminal. The dashboard can inspect policy state, toggle the
+optional social/entertainment categories, and manage timed focus sessions.
+Policy changes are applied to the single recorded DNS backend and rolled back
+if verification fails. The server refuses non-loopback binding and requires a
+bearer token for API requests. Do not expose this dashboard through a reverse
+proxy or port forward.
+
+## Browser and firewall enforcement
+
+After importing the reviewed domain policy, install the managed browser
+policies and reviewable DNS/firewall configuration:
+
+```bash
+sudo focusguard configs-install
+```
+
+This installs Firefox and Chromium enterprise policies intended to disable
+their built-in encrypted DNS, plus the generated dnsmasq and nftables files.
+Browser package formats differ; verify that your installed browser actually
+loads its enterprise policy before relying on it. Restore the first-original
+files with `sudo focusguard configs-rollback`.
+
+Activate exactly one DNS backend first and verify it with `focusguard doctor`.
+The firewall activation also verifies that the active dnsmasq process runs
+under the dedicated `dnsmasq` account before it installs the exception for
+upstream DNS.
+
+To activate the separate nftables layer:
+
+```bash
+sudo focusguard firewall-activate
+sudo focusguard firewall-rollback
+```
+
+The firewall rules block outbound conventional DNS on port 53 and DNS-over-TLS
+or DNS-over-QUIC on port 853, while allowing loopback DNS to FocusGuard and
+allowing upstream port-53 queries only from the dedicated unprivileged
+`dnsmasq` system account. FocusGuard verifies that account exists and runs
+its resolver under that account before enabling the exception. This
+is a system-wide change, so activate it only after reviewing the generated
+`/etc/focusguard/firewall.nft` file. The activation is explicit and installs a dedicated systemd service so the
+rules are restored at boot. It can be rolled back with the command above;
+rollback disables the service and removes the table. Do not edit the FocusGuard
+table manually while it is active. Roll back the firewall before running
+`configs-rollback`, because that command removes the generated rules file.
+
+No firewall rule can reliably distinguish all DNS-over-HTTPS traffic from
+ordinary HTTPS. Managed browser policies help only in browsers that enforce
+them. VPNs, proxies, tunnels, alternate browser builds, direct IP connections
+and unrestricted administrator access remain possible bypasses.
+
+## Focus sessions and recurring schedules
+
+Add reviewed social and/or entertainment domain lists before using focus mode.
+A timed focus session temporarily enables those categories, refreshes the active
+DNS backend, and restores the previous category selection when it expires:
+
+```bash
+sudo focusguard focus-start 50
+focusguard focus-status
+sudo focusguard focus-stop
+```
+
+For automatic expiry and recurring schedules, install the watchdog timer:
+
+```bash
+sudo focusguard watchdog-install
+sudo focusguard schedule-add weekday-study --days mon,tue,wed,thu,fri --start 08:00 --duration 50
+focusguard schedule-list
+sudo focusguard schedule-remove weekday-study
+```
+
+Schedules use the machine's local timezone and are evaluated once per minute.
+The timer also attempts the limited service recovery described above. Remove
+the timer with `sudo focusguard watchdog-remove`. Scheduled focus changes only
+the configured DNS categories; it does not terminate running applications or
+override VPNs, encrypted DNS, administrator access or other bypass paths.
 
 ## Security limits and acceptance
 

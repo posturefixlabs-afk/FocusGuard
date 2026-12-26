@@ -10,6 +10,7 @@ def test_nm_renderers_are_deterministic_and_block_subdomains():
     assert rendered.index("address=/a.example/#") < rendered.index("address=/z.example/#")
     assert "address=/a.example/0.0.0.0" not in rendered
     assert "server=" not in rendered
+    assert "user=dnsmasq" in rendered
 
 
 def test_activation_writes_configs_and_records_first_backup(tmp_path, monkeypatch):
