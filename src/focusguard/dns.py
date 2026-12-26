@@ -37,4 +37,4 @@ def render_resolver_config(upstream: str = "1.1.1.1") -> str:
         address = str(ipaddress.ip_address(upstream))
     except (ValueError, TypeError) as exc:
         raise ValueError("upstream must be a valid IP address") from exc
-    return f"server={address}\\n"
+    return f"server={address}\n"
