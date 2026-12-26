@@ -172,3 +172,25 @@ def test_dashboard_can_manage_configured_application_blocklist(tmp_path, monkeyp
         server.shutdown()
         thread.join(timeout=3)
         server.server_close()
+
+def test_dashboard_can_add_and_remove_custom_domains(tmp_path):
+    from focusguard.policy import Policy
+    config = tmp_path / "policy.json"
+    Policy(categories={"adult": {"adult.example"}}).save(config)
+    server = create_dashboard_server(token="t" * 40, policy_path=config, port=0,
+                                     apply=lambda p: None)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        response = request(base + "/api/domains", token="t" * 40, method="POST",
+                           body={"action": "add", "domain": "WWW.Example.com"})
+        assert "www.example.com" in response.read().decode()
+        assert Policy.load(config).custom_domains == {"www.example.com"}
+        response = request(base + "/api/domains", token="t" * 40, method="POST",
+                           body={"action": "remove", "domain": "www.example.com"})
+        assert Policy.load(config).custom_domains == set()
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
