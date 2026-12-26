@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 from .domains import normalize_domain
+from .feeds import parse_verified_feed
 from .hosts import BEGIN, apply_hosts, rollback_hosts
 from .networkmanager import activate_networkmanager, rollback_networkmanager
 from .policy import Policy, default_policy
@@ -63,6 +64,22 @@ def command_add(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_import_feed(args: argparse.Namespace) -> int:
+    require_root()
+    content = Path(args.file).read_bytes()
+    domains = parse_verified_feed(content, args.sha256)
+    policy = load_policy()
+    if args.category == "custom":
+        policy.custom_domains.update(domains)
+    else:
+        policy.categories.setdefault(args.category, set()).update(domains)
+        policy.enabled_categories.add(args.category)
+    policy.save(CONFIG)
+    print(f"Imported {len(domains)} verified domains into {args.category}.")
+    print("The supplied SHA-256 must come from a separately trusted review channel.")
+    return 0
+
+
 def command_apply(_: argparse.Namespace) -> int:
     require_root()
     policy = load_policy()
@@ -101,6 +118,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("init", command_init, "create the system policy"),
         ("status", command_status, "show current protection status"),
         ("add", command_add, "add a domain to a category"),
+        ("import-feed", command_import_feed, "import a locally reviewed SHA-256-verified domain feed"),
         ("apply", command_apply, "apply the policy to /etc/hosts"),
         ("rollback", command_rollback, "restore the original /etc/hosts backup"),
         ("network-activate", command_network_activate, "activate NetworkManager DNS filtering with automatic failure rollback"),
@@ -111,6 +129,10 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "add":
             command.add_argument("domain")
             command.add_argument("--category", default="custom", choices=["custom", "adult", "social", "entertainment"])
+        if name == "import-feed":
+            command.add_argument("file")
+            command.add_argument("--sha256", required=True)
+            command.add_argument("--category", default="adult", choices=["custom", "adult", "social", "entertainment"])
         command.set_defaults(handler=handler)
     return parser
 
