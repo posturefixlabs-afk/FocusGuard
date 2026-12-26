@@ -26,8 +26,8 @@ def render_nftables_rules() -> str:
 table inet focusguard {
   chain output {
     type filter hook output priority 0; policy accept;
-    meta skuid @DNSMASQ_UID@ udp dport 53 accept
-    meta skuid @DNSMASQ_UID@ tcp dport 53 accept
+    meta skuid dnsmasq udp dport 53 accept
+    meta skuid dnsmasq tcp dport 53 accept
     oifname != "lo" udp dport 53 reject
     oifname != "lo" tcp dport 53 reject
     oifname != "lo" udp dport 853 reject
@@ -75,7 +75,7 @@ def validate_nftables_rules(text: str) -> None:
         raise ValueError("unbalanced nftables braces")
     if "dport 53" not in text or "dport 853" not in text:
         raise ValueError("DNS and encrypted DNS restrictions are required")
-    if "meta skuid " not in text:
+    if "meta skuid dnsmasq" not in text:
         raise ValueError("the dedicated dnsmasq service must be allowed to reach upstream DNS")
 
 
@@ -111,10 +111,6 @@ def activate_firewall(
         raise RuntimeError("the dedicated dnsmasq system account is required for safe firewall DNS forwarding") from exc
     if dnsmasq_uid == 0:
         raise RuntimeError("refusing to allow upstream DNS from the root account")
-    import re
-    rules = re.sub(r"meta skuid [^ ]+", f"meta skuid {dnsmasq_uid}", rules_template)
-    validate_nftables_rules(rules)
-
     service_existed = service_path.exists()
     previous_service = service_path.read_text(encoding="utf-8") if service_existed else None
     if service_existed and not backup_path.exists():
@@ -122,7 +118,6 @@ def activate_firewall(
         backup_path.write_text(previous_service or "", encoding="utf-8")
     atomic_write(service_path, render_firewall_service(nft, rules_path))
     try:
-        atomic_write(rules_path, rules)
         runner(["nft", "-c", "-f", str(rules_path)], check=True,
                capture_output=True, text=True, timeout=15)
         runner(["systemctl", "daemon-reload"], check=True,
@@ -143,7 +138,6 @@ def activate_firewall(
         }
         atomic_write(state_path, json.dumps(state, indent=2) + "\n")
     except Exception:
-        atomic_write(rules_path, rules_template)
         runner(["systemctl", "disable", "--now", "focusguard-firewall.service"],
                check=False, capture_output=True, text=True, timeout=15)
         runner(["nft", "delete", "table", "inet", "focusguard"],
