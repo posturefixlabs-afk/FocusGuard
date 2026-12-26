@@ -23,8 +23,8 @@ RESERVED_NAMES = {
 
 def _validate_name(name: str) -> str:
     value = name.strip()
-    if not re.fullmatch(r"[A-Za-z0-9_.+-]{1,128}", value):
-        raise ValueError("process name must be a simple executable/comm name")
+    if not re.fullmatch(r"[A-Za-z0-9_.+-]{1,15}", value):
+        raise ValueError("Linux process comm name must be 1-15 simple characters")
     if value.lower() in RESERVED_NAMES:
         raise ValueError(f"refusing to block reserved system or shell process: {value}")
     return value
@@ -161,11 +161,6 @@ def scan_processes(
                 continue
             comm = (entry / "comm").read_text(encoding="utf-8").strip()
             matched = comm if comm in names else None
-            if matched is None:
-                executable = (entry / "exe").resolve(strict=True).name
-                if executable.endswith(" (deleted)"):
-                    executable = executable[:-10]
-                matched = executable if executable in names else None
             if matched is None:
                 continue
             pid = int(entry.name)
