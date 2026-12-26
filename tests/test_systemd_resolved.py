@@ -174,9 +174,9 @@ def _fake_system_runner(tmp_path, *, fail_once=None, fail_stop=False):
             tuple(previous) == command for previous in calls[:-1]
         ):
             result = CompletedProcess(args, 1, "", "simulated command failure")
-        elif args[0] == "resolvectl":
-            answer = "::" if "--type=AAAA" in args else "0.0.0.0"
-            result = CompletedProcess(args, 0, f"adult.example: {answer}\n", "")
+        elif args[0] == "getent":
+            answer = "::" if args[1] == "ahostsv6" else "0.0.0.0"
+            result = CompletedProcess(args, 0, f"{answer} adult.example\n", "")
         else:
             result = CompletedProcess(args, 0, "", "")
         if check and result.returncode:
@@ -193,8 +193,8 @@ def _fake_system_runner(tmp_path, *, fail_once=None, fail_stop=False):
     ("systemctl", "daemon-reload"),
     ("systemctl", "enable", "--now", "focusguard-dnsmasq.service"),
     ("systemctl", "restart", "systemd-resolved.service"),
-    ("resolvectl", "query", "--type=A", "adult.example"),
-    ("resolvectl", "query", "--type=AAAA", "adult.example"),
+    ("getent", "ahostsv4", "adult.example"),
+    ("getent", "ahostsv6", "adult.example"),
 ])
 def test_activation_rolls_back_after_service_stage_failures(tmp_path, monkeypatch, failed_command):
     monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
