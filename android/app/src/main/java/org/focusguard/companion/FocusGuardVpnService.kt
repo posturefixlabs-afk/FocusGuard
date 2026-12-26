@@ -57,7 +57,6 @@ class FocusGuardVpnService : VpnService() {
                 .establish() ?: throw IllegalStateException("Android did not allow the VPN interface.")
             tunnel = descriptor
             running.set(true)
-            getSharedPreferences(STATUS_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true).apply()
             getSharedPreferences(STATUS_PREFS, MODE_PRIVATE).edit()
                 .putBoolean(KEY_RUNNING, true)
                 .remove(KEY_LAST_ERROR)
