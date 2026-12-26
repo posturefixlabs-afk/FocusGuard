@@ -57,6 +57,7 @@ def command_status(_: argparse.Namespace) -> int:
     print(f"Mandatory adult domains configured: {len(policy.categories.get('adult', set()))}")
     print(f"Effective blocked domains: {len(policy.effective_domains())}")
     print(f"NetworkManager integration: {'active' if Path('/var/lib/focusguard/networkmanager-state.json').exists() else 'not configured'}")
+    print(f"systemd-resolved integration: {'active' if Path('/var/lib/focusguard/systemd-resolved-state.json').exists() else 'not configured'}")
     print("Warning: DNS and hosts filtering do not defeat every DoH, VPN, proxy or administrator bypass.")
     return 0
 
