@@ -26,6 +26,8 @@ def render_nftables_rules() -> str:
 table inet focusguard {
   chain output {
     type filter hook output priority 0; policy accept;
+    meta skuid @DNSMASQ_UID@ udp dport 53 accept
+    meta skuid @DNSMASQ_UID@ tcp dport 53 accept
     oifname != "lo" udp dport 53 reject
     oifname != "lo" tcp dport 53 reject
     oifname != "lo" udp dport 853 reject
@@ -73,7 +75,7 @@ def validate_nftables_rules(text: str) -> None:
         raise ValueError("unbalanced nftables braces")
     if "dport 53" not in text or "dport 853" not in text:
         raise ValueError("DNS and encrypted DNS restrictions are required")
-    if "meta skuid @DNSMASQ_UID@" not in text and "meta skuid " not in text:
+    if "meta skuid " not in text:
         raise ValueError("the dedicated dnsmasq service must be allowed to reach upstream DNS")
 
 
@@ -101,7 +103,8 @@ def activate_firewall(
         raise RuntimeError("the dedicated dnsmasq system account is required for safe firewall DNS forwarding") from exc
     if dnsmasq_uid == 0:
         raise RuntimeError("refusing to allow upstream DNS from the root account")
-    rules = rules_template.replace("@DNSMASQ_UID@", str(dnsmasq_uid))
+    import re
+    rules = re.sub(r"meta skuid [^ ]+", f"meta skuid {dnsmasq_uid}", rules_template)
     validate_nftables_rules(rules)
     atomic_write(rules_path, rules)
     existing = runner(
