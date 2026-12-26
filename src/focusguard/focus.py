@@ -38,6 +38,11 @@ def start_focus(
     existing = _read_state(state_path)
     if existing and existing["ends_at"] > current:
         raise RuntimeError("a focus session is already active; stop it before starting another")
+    if existing:
+        policy.enabled_categories = set(existing["previous_enabled_categories"]) | {"adult"}
+        policy.save(policy_path)
+        apply(policy)
+        state_path.unlink(missing_ok=True)
     if not (policy.categories.get("social") or policy.categories.get("entertainment")):
         raise RuntimeError("add reviewed social or entertainment domains before starting a focus session")
 
@@ -79,9 +84,10 @@ def stop_focus(
         apply(policy)
         state_path.unlink(missing_ok=True)
     except Exception:
-        policy.save(policy_path)
+        restored = Policy.from_dict(previous)
+        restored.save(policy_path)
         try:
-            apply(Policy.from_dict(previous))
+            apply(restored)
         except Exception:
             pass
         raise
