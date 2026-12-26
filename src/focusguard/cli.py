@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 from .deploy import preflight
+from .diagnostics import diagnose_systemd_resolved
 from .dns import DEFAULT_UPSTREAMS
 from .domains import normalize_domain
 from .feeds import parse_verified_feed
@@ -63,6 +64,20 @@ def command_status(_: argparse.Namespace) -> int:
     print("Note: recorded integration state does not verify service health or the live DNS route.")
     print("Warning: DNS and hosts filtering do not defeat every DoH, VPN, proxy or administrator bypass.")
     return 0
+
+
+def command_doctor(_: argparse.Namespace) -> int:
+    """Run read-only checks against the active systemd-resolved integration."""
+    policy = load_policy()
+    print("FocusGuard protection diagnostics (read-only)")
+    checks = diagnose_systemd_resolved(policy, state_path=SYSTEMD_RESOLVED_STATE)
+    failed = 0
+    for name, passed, detail in checks:
+        state = "PASS" if passed else "FAIL"
+        print(f"[{state}] {name}: {detail}")
+        failed += not passed
+    print(f"Result: {len(checks) - failed}/{len(checks)} checks passed")
+    return 1 if failed else 0
 
 
 def command_add(args: argparse.Namespace) -> int:
@@ -148,6 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("preflight", command_preflight, "check Linux protection prerequisites"),
         ("init", command_init, "create the system policy"),
         ("status", command_status, "show current protection status"),
+        ("doctor", command_doctor, "run read-only live protection diagnostics"),
         ("add", command_add, "add a domain to a category"),
         ("import-feed", command_import_feed, "import a locally reviewed SHA-256-verified domain feed"),
         ("apply", command_apply, "apply the policy to /etc/hosts"),
