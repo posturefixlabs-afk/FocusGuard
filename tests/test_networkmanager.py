@@ -37,6 +37,17 @@ def test_rollback_restores_original_and_removes_new_files(tmp_path, monkeypatch)
     assert not (tmp_path / nm.STATE_REL).exists()
 
 
+def test_resolver_guard_refuses_systemd_resolved_stub(tmp_path):
+    resolv = tmp_path / "etc/resolv.conf"
+    resolv.parent.mkdir(parents=True)
+    target = tmp_path / "run/systemd/resolve/stub-resolv.conf"
+    target.parent.mkdir(parents=True)
+    target.write_text("nameserver 127.0.0.53\\n")
+    resolv.symlink_to(target)
+    with pytest.raises(RuntimeError, match="systemd-resolved"):
+        nm._check_resolver_compatibility(tmp_path)
+
+
 def test_activation_refuses_conflicting_dns_plugin(tmp_path, monkeypatch):
     monkeypatch.setattr(nm.os, "geteuid", lambda: 0)
     other = tmp_path / "etc/NetworkManager/conf.d/10-custom.conf"
