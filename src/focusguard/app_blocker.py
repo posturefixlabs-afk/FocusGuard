@@ -150,16 +150,16 @@ def run_blocker(
     if interval_seconds < 0.25:
         raise ValueError("process scan interval must be at least 0.25 seconds")
     config = load_app_config(config_path)
-    if not config["process_names"]:
+    if not config["process_names"] or config["target_uid"] is None:
         raise RuntimeError("application blocklist is empty; add an application before starting the blocker")
-    if config["target_uid"] is None:
-        raise RuntimeError("application blocklist has no target user")
     print(
         f"FocusGuard app blocker active for {config['target_user']} "
         f"(uid {config['target_uid']}): {', '.join(config['process_names'])}",
         flush=True,
     )
     while True:
+        # Reload each pass so CLI add/remove operations take effect without restarting systemd.
+        config = load_app_config(config_path)
         for pid, name in scan_processes(config, proc_root=proc_root, terminate=terminate):
             print(f"Blocked process {name} (pid {pid})", flush=True)
         time.sleep(interval_seconds)
