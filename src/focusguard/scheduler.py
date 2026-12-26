@@ -8,6 +8,7 @@ import re
 from typing import Callable
 
 from .focus import DEFAULT_STATE, focus_status, start_focus, stop_focus
+from .hosts import atomic_write
 from .policy import Policy
 
 DEFAULT_SCHEDULES = Path("/etc/focusguard/schedules.json")
@@ -23,8 +24,12 @@ def _load(path: Path) -> list[dict]:
         raise RuntimeError(f"schedule file is unreadable: {exc}") from exc
     if not isinstance(data, list):
         raise RuntimeError("schedule file must contain a JSON array")
+    names = []
     for item in data:
         _validate_schedule(item)
+        names.append(item["name"])
+    if len(names) != len(set(names)):
+        raise RuntimeError("schedule file contains duplicate schedule names")
     return data
 
 
@@ -62,7 +67,7 @@ def add_schedule(
         raise ValueError(f"schedule already exists: {name}")
     schedules.append(item)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(schedules, indent=2) + "\n", encoding="utf-8")
+    atomic_write(path, json.dumps(schedules, indent=2) + "\n")
     return item
 
 
@@ -71,7 +76,7 @@ def remove_schedule(name: str, *, path: Path = DEFAULT_SCHEDULES) -> bool:
     updated = [item for item in schedules if item["name"] != name]
     if len(updated) == len(schedules):
         return False
-    path.write_text(json.dumps(updated, indent=2) + "\n", encoding="utf-8")
+    atomic_write(path, json.dumps(updated, indent=2) + "\n")
     return True
 
 
