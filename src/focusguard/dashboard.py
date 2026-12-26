@@ -201,6 +201,8 @@ def create_dashboard_server(
                         raise RuntimeError("configure the application blocker target user with 'sudo focusguard app-block-add NAME' first")
                     process = data.get("process")
                     action = data.get("action")
+                    if not isinstance(process, str):
+                        raise ValueError("process must be a string")
                     if action == "add":
                         updated = add_blocked_app(process, config["target_user"], path=APP_BLOCK_CONFIG)
                     elif action == "remove":
