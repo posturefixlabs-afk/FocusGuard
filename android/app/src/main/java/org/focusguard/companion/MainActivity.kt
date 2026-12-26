@@ -27,6 +27,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var social: CheckBox
     private lateinit var entertainment: CheckBox
+    private lateinit var appName: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,6 +68,11 @@ class MainActivity : Activity() {
         content.addView(start)
         val stop = Button(this).apply { text = "Stop focus session" }
         content.addView(stop)
+        appName = field("Application process name, e.g. vlc")
+        val addApp = Button(this).apply { text = "Block application" }
+        content.addView(addApp)
+        val removeApp = Button(this).apply { text = "Unblock application" }
+        content.addView(removeApp)
         status = TextView(this).apply {
             text = "Not connected."
             textSize = 14f
@@ -94,6 +100,20 @@ class MainActivity : Activity() {
         }
         stop.setOnClickListener {
             runRequest(stop, "/api/focus/stop", "POST", JSONObject()) {
+                status.text = it.toString(2)
+            }
+        }
+        addApp.setOnClickListener {
+            val process = appName.text.toString().trim()
+            runRequest(addApp, "/api/apps", "POST",
+                JSONObject().put("action", "add").put("process", process)) {
+                status.text = it.toString(2)
+            }
+        }
+        removeApp.setOnClickListener {
+            val process = appName.text.toString().trim()
+            runRequest(removeApp, "/api/apps", "POST",
+                JSONObject().put("action", "remove").put("process", process)) {
                 status.text = it.toString(2)
             }
         }
