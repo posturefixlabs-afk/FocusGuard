@@ -52,6 +52,27 @@ def _check_networkmanager(root: Path) -> None:
             raise RuntimeError("dnsmasq is required for NetworkManager's DNS filtering plugin")
 
 
+def _check_resolver_compatibility(root: Path) -> None:
+    """Refuse the current dnsmasq integration when systemd-resolved owns the stub."""
+    if root != Path("/"):
+        return
+    resolv_conf = root / "etc/resolv.conf"
+    try:
+        resolved_target = resolv_conf.resolve(strict=True)
+        content = resolv_conf.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RuntimeError(f"cannot safely inspect {resolv_conf}: {exc}") from exc
+    if "/systemd/resolve/" in str(resolved_target) or any(
+        line.strip() == "nameserver 127.0.0.53" for line in content.splitlines()
+    ):
+        raise RuntimeError(
+            "systemd-resolved currently owns /etc/resolv.conf; this NetworkManager "
+            "dnsmasq integration is not yet compatible with that resolver mode. "
+            "No configuration was changed. Keep your current DNS setup and use "
+            "the planned systemd-resolved integration instead."
+        )
+
+
 def _check_conflicts(root: Path) -> None:
     candidates = [root / "etc/NetworkManager/NetworkManager.conf"]
     directory = root / "etc/NetworkManager/conf.d"
@@ -103,6 +124,7 @@ def activate_networkmanager(
     """Enable NetworkManager's dnsmasq plugin with verification and auto-rollback."""
     _check_root()
     _check_networkmanager(root)
+    _check_resolver_compatibility(root)
     _check_conflicts(root)
     effective_domains = policy.effective_domains()
     if not effective_domains:
