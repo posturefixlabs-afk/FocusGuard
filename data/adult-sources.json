@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "purpose": "adult-domain filtering",
+  "generated_on": "2026-12-26",
+  "feed": {
+    "path": "data/adult-domains.txt",
+    "unique_domains": 76837,
+    "sha256": "b19388992415b5208b0911bffa6fd09b6b0cb26a0fdf3b6600621bfaa5ba08fb"
+  },
+  "excluded_sources": [
+    {
+      "name": "Sinfonietta snuff-site blocking hosts file",
+      "repository": "https://github.com/Sinfonietta/hostfiles",
+      "path": "snuff-hosts",
+      "reason": "Explicitly excluded by project owner; not merged."
+    }
+  ],
+  "sources": [
+    {
+      "key": "bigdargon",
+      "name": "BigDargon's adult domain blocking hosts file",
+      "repository": "https://github.com/bigdargon/hostsVN",
+      "path": "extensions/adult/hosts-VN",
+      "commit": "3e053eecd575971498d8052301bf05a3cc7b5460",
+      "blob_sha": "8b50453ed08dbd7845cc12e46b2cc01d0ec4f7ca",
+      "raw_url": "https://raw.githubusercontent.com/bigdargon/hostsVN/3e053eecd575971498d8052301bf05a3cc7b5460/extensions/adult/hosts-VN",
+      "source_sha256": "6383241e2f96d7d450b7878e53a6352e2936759a9887f0f4ead2dc5ea13ee0f4",
+      "license": "MIT",
+      "parsed_domains": 1992
+    },
+    {
+      "key": "brijrajparmar27",
+      "name": "brijrajparmar27 — pornography",
+      "repository": "https://github.com/brijrajparmar27/host-sources",
+      "path": "Porn/hosts",
+      "commit": "4dc4c857ed447462e91ffcddb02fb7670c68d82b",
+      "blob_sha": "37d429c258d322c85baf706f597e73316eaf3bda",
+      "raw_url": "https://raw.githubusercontent.com/brijrajparmar27/host-sources/4dc4c857ed447462e91ffcddb02fb7670c68d82b/Porn/hosts",
+      "source_sha256": "cf62eb5440dd85799b410303fe50df6eaf75c499f5605756420707088d56ce9a",
+      "license": "CC BY 4.0 (as declared in StevenBlack's pinned source metadata)",
+      "parsed_domains": 231
+    },
+    {
+      "key": "clefspeare13",
+      "name": "Clefspeare13 pornhosts",
+      "repository": "https://github.com/Clefspeare13/pornhosts",
+      "path": "extensions/porn/clefspeare13/hosts",
+      "commit": "8066d290cd6a2e677e9f1540dc717a7f66a8ddf0",
+      "blob_sha": "f96f266cc44cbd79d2b0115d4e84a796099ef9d2",
+      "raw_url": "https://raw.githubusercontent.com/StevenBlack/hosts/8066d290cd6a2e677e9f1540dc717a7f66a8ddf0/extensions/porn/clefspeare13/hosts",
+      "source_sha256": "0af2d8d380778600b3865131eaf1d88f94479e96afabb0ff4d5537afb7923ca1",
+      "license": "MIT (as declared in StevenBlack's pinned source metadata)",
+      "parsed_domains": 20152
+    },
+    {
+      "key": "sinfonietta",
+      "name": "Sinfonietta pornography-hosts",
+      "repository": "https://github.com/Sinfonietta/hostfiles",
+      "path": "pornography-hosts",
+      "commit": "ebc26a55c012af6ffc6978374de4f633043304c7",
+      "blob_sha": "b83d482130a432ef9557ee09f789edef460bac39",
+      "raw_url": "https://raw.githubusercontent.com/Sinfonietta/hostfiles/ebc26a55c012af6ffc6978374de4f633043304c7/pornography-hosts",
+      "source_sha256": "d017cacf564e80382c5bc659b7998f4bc07c32bfa0d0a1d084f99292529203a4",
+      "license": "MIT",
+      "parsed_domains": 61163
+    },
+    {
+      "key": "tiuxo",
+      "name": "Tiuxo pornography hostlist",
+      "repository": "https://github.com/tiuxo/hosts",
+      "path": "porn",
+      "commit": "b950765effd7808e90fda888b23540689ed46766",
+      "blob_sha": "17ee32bdc572b7217bbe61e753162fe07aba3531",
+      "raw_url": "https://raw.githubusercontent.com/tiuxo/hosts/b950765effd7808e90fda888b23540689ed46766/porn",
+      "source_sha256": "2e30d7012de8560ced54c92963a1fc9e8b755c437d691d20fa268e810897399c",
+      "license": "CC BY 4.0",
+      "parsed_domains": 369
+    }
+  ]
+}
