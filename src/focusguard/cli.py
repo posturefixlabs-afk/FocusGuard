@@ -129,8 +129,12 @@ def command_watchdog(_: argparse.Namespace) -> int:
 
 def command_install_watchdog(_: argparse.Namespace) -> int:
     require_root()
-    executable = shutil.which(sys.argv[0]) or shutil.which("focusguard") or str(Path(sys.argv[0]).resolve())
-    install_watchdog(executable=executable)
+    candidate = shutil.which(sys.argv[0]) or shutil.which("focusguard")
+    if candidate is None and Path(sys.argv[0]).exists():
+        candidate = str(Path(sys.argv[0]).resolve())
+    if candidate is None:
+        raise RuntimeError("cannot locate the FocusGuard executable for the systemd watchdog")
+    install_watchdog(executable=str(Path(candidate).resolve()))
     print("FocusGuard watchdog timer installed and enabled (checks every minute).")
     return 0
 
