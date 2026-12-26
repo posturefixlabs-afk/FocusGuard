@@ -66,10 +66,19 @@ def load_or_create_token(path: Path = DASHBOARD_TOKEN) -> str:
 def create_dashboard_server(
     *, token: str, policy_path: Path = Path("/etc/focusguard/policy.json"),
     focus_state: Path = DEFAULT_STATE, host: str = "127.0.0.1", port: int = 8765,
-    apply: Callable | None = None,
+    apply: Callable | None = None, certfile: Path | None = None,
+    keyfile: Path | None = None, allow_remote: bool = False,
 ) -> ThreadingHTTPServer:
-    if host not in {"127.0.0.1", "::1"}:
-        raise ValueError("dashboard is loopback-only; remote binding is not supported")
+    loopback = host in {"127.0.0.1", "::1"}
+    if not loopback:
+        if not allow_remote or certfile is None or keyfile is None:
+            raise ValueError("remote dashboard access requires explicit opt-in and TLS certificate/key")
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError as exc:
+            raise ValueError("remote dashboard host must be a literal IP address") from exc
+        if ip.is_loopback or not ip.is_private or ip.version != 4:
+            raise ValueError("remote dashboard must bind to a private LAN IPv4 address")
     if len(token) < 32:
         raise ValueError("dashboard token must contain at least 32 characters")
 
