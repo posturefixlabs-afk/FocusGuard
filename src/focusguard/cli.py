@@ -9,6 +9,7 @@ import sys
 from .deploy import preflight
 from .runtime import diagnose_active_backend
 from .focus import DEFAULT_STATE as DEFAULT_FOCUS_STATE, focus_status, start_focus, stop_focus, tick_focus
+from .scheduler import DEFAULT_SCHEDULES, add_schedule, list_schedules, remove_schedule, tick_schedules
 from .watchdog import install_watchdog, recover_resolved_service, remove_watchdog
 from .dns import DEFAULT_UPSTREAMS
 from .domains import normalize_domain
@@ -24,6 +25,7 @@ BACKUP = Path("/var/lib/focusguard/hosts.original")
 NETWORKMANAGER_STATE = Path("/var/lib/focusguard/networkmanager-state.json")
 SYSTEMD_RESOLVED_STATE = Path("/var/lib/focusguard/systemd-resolved-state.json")
 FOCUS_STATE = DEFAULT_FOCUS_STATE
+SCHEDULES = DEFAULT_SCHEDULES
 
 
 def load_policy() -> Policy:
@@ -89,6 +91,12 @@ def command_doctor(_: argparse.Namespace) -> int:
 def command_watchdog(_: argparse.Namespace) -> int:
     """Perform conservative service-only recovery for systemd-resolved."""
     require_root()
+    policy = load_policy()
+    schedule_result = tick_schedules(
+        policy, policy_path=CONFIG, schedules_path=SCHEDULES, state_path=FOCUS_STATE
+    )
+    if schedule_result != "unchanged":
+        print(f"Schedule engine: {schedule_result}")
     expired = tick_focus(load_policy(), policy_path=CONFIG, state_path=FOCUS_STATE)
     if expired:
         print("Expired focus session ended; previous category settings restored.")
@@ -108,6 +116,32 @@ def command_remove_watchdog(_: argparse.Namespace) -> int:
     require_root()
     remove_watchdog()
     print("FocusGuard watchdog timer removed; previous unit files restored where backed up.")
+    return 0
+
+
+def command_schedule_add(args: argparse.Namespace) -> int:
+    require_root()
+    item = add_schedule(args.name, args.days, args.start, args.duration, path=SCHEDULES)
+    print(f"Added schedule {item['name']} for {args.days} at {args.start} ({args.duration} minutes).")
+    return 0
+
+
+def command_schedule_remove(args: argparse.Namespace) -> int:
+    require_root()
+    removed = remove_schedule(args.name, path=SCHEDULES)
+    print(f"Removed schedule {args.name}." if removed else f"No schedule named {args.name}.")
+    return 0
+
+
+def command_schedule_list(_: argparse.Namespace) -> int:
+    schedules = list_schedules(path=SCHEDULES)
+    if not schedules:
+        print("No recurring focus schedules configured.")
+        return 0
+    day_names = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    for item in schedules:
+        days = ",".join(day_names[day] for day in item["days"])
+        print(f"{item['name']}: {days} {item['start']} for {item['duration_minutes']}m ({'enabled' if item.get('enabled', True) else 'disabled'})")
     return 0
 
 
@@ -236,6 +270,9 @@ def build_parser() -> argparse.ArgumentParser:
         ("focus-stop", command_focus_stop, "stop a focus session and restore previous categories"),
         ("focus-status", command_focus_status, "show the timed focus session"),
         ("focus-tick", command_focus_tick, "expire and restore an elapsed focus session"),
+        ("schedule-add", command_schedule_add, "add a recurring weekday focus schedule"),
+        ("schedule-remove", command_schedule_remove, "remove a recurring focus schedule"),
+        ("schedule-list", command_schedule_list, "list recurring focus schedules"),
         ("watchdog-install", command_install_watchdog, "install the periodic DNS recovery timer"),
         ("watchdog-remove", command_remove_watchdog, "remove the periodic DNS recovery timer"),
         ("add", command_add, "add a domain to a category"),
@@ -251,6 +288,13 @@ def build_parser() -> argparse.ArgumentParser:
         command = sub.add_parser(name, help=help_text)
         if name == "focus-start":
             command.add_argument("minutes", type=int)
+        if name == "schedule-add":
+            command.add_argument("name")
+            command.add_argument("--days", required=True, help="comma-separated days: mon,tue,wed,thu,fri,sat,sun")
+            command.add_argument("--start", required=True, help="local 24-hour time, HH:MM")
+            command.add_argument("--duration", required=True, type=int, help="duration in minutes (5-480)")
+        if name == "schedule-remove":
+            command.add_argument("name")
         if name == "resolved-activate":
             command.add_argument("--upstream", action="append", metavar="IP", help="explicit upstream DNS server (repeatable; defaults to Cloudflare 1.1.1.1 and 1.0.0.1)")
         if name == "add":
