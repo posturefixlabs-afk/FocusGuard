@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -24,16 +26,31 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def download_source(url: str, key: str) -> bytes:
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "FocusGuard-blocklist-builder/1"},
+    )
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = response.read(10 * 1024 * 1024 + 1)
+            return payload
+        except urllib.error.HTTPError as exc:
+            if exc.code not in {429, 500, 502, 503, 504} or attempt == 4:
+                raise
+        except urllib.error.URLError:
+            if attempt == 4:
+                raise
+        time.sleep(min(2 ** attempt, 8))
+    raise RuntimeError(f"unable to download source: {key}")
+
+
 def main() -> None:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     domains: set[str] = set()
     for source in manifest["sources"]:
-        request = urllib.request.Request(
-            source["raw_url"],
-            headers={"User-Agent": "FocusGuard-blocklist-builder/1"},
-        )
-        with urllib.request.urlopen(request, timeout=30) as response:
-            payload = response.read(10 * 1024 * 1024 + 1)
+        payload = download_source(source["raw_url"], source["key"])
         if len(payload) > 10 * 1024 * 1024:
             raise SystemExit(f"source exceeds 10 MiB: {source['key']}")
         actual = sha256(payload)
