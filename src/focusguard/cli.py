@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 
+from .deploy import preflight
 from .domains import normalize_domain
 from .feeds import parse_verified_feed
 from .hosts import BEGIN, apply_hosts, rollback_hosts
@@ -24,6 +25,14 @@ def load_policy() -> Policy:
 def require_root() -> None:
     if os.geteuid() != 0:
         raise PermissionError("this command changes system protection; run it with sudo")
+
+
+def command_preflight(_: argparse.Namespace) -> int:
+    print("FocusGuard Linux preflight")
+    for name, available in preflight().items():
+        state = "available" if available else "missing"
+        print(f"{name}: {state}")
+    return 0
 
 
 def command_init(_: argparse.Namespace) -> int:
@@ -115,6 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="focusguard", description="Linux website-blocking engine")
     sub = parser.add_subparsers(dest="command", required=True)
     commands = [
+        ("preflight", command_preflight, "check Linux protection prerequisites"),
         ("init", command_init, "create the system policy"),
         ("status", command_status, "show current protection status"),
         ("add", command_add, "add a domain to a category"),
