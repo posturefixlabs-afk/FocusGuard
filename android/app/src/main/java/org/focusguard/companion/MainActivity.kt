@@ -172,7 +172,7 @@ class MainActivity : Activity() {
         }
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val response = stream.bufferedReader().use { it.readText() }
+        val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
         connection.disconnect()
         if (code !in 200..299) {
             val message = try { JSONObject(response).optString("error", "HTTP $code") }
