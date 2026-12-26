@@ -33,10 +33,12 @@ def test_scan_processes_only_targets_matching_nonroot_uid(tmp_path):
     binary = tmp_path / "usr/bin/firefox"
     binary.parent.mkdir(parents=True)
     binary.write_text("fake binary")
+    chromium = tmp_path / "usr/bin/chromium"
+    chromium.write_text("fake chromium")
     for pid, uid, comm, exe in [
         (101, 1000, "firefox", binary),
         (102, 0, "firefox", binary),
-        (103, 1000, "chromium", binary),
+        (103, 1000, "chromium", chromium),
     ]:
         entry = proc / str(pid)
         entry.mkdir(parents=True)
