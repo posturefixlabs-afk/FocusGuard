@@ -1,9 +1,10 @@
+import ast
 import hashlib
 import json
 from pathlib import Path
 
+from focusguard.domains import parse_domain_lines
 from focusguard.feeds import parse_verified_feed
-from tools.build_adult_blocklist import parse_domain_lines
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,7 +28,7 @@ def test_manifest_has_five_pinned_sources_and_excludes_snuff():
     assert manifest["excluded_sources"][0]["path"] == "snuff-hosts"
 
 
-def test_source_parser_handles_multiple_hosts_and_normalizes_domains():
+def test_core_parser_handles_multiple_hosts_and_normalizes_domains():
     content = """
 # comment
 127.0.0.1 EXAMPLE.com. www.example.com
@@ -49,3 +50,8 @@ def test_committed_feed_is_sorted_and_unique():
         if line.strip() and not line.startswith("#")
     ]
     assert lines == sorted(set(lines))
+
+
+def test_blocklist_builder_is_valid_python():
+    source = (ROOT / "tools/build_adult_blocklist.py").read_text(encoding="utf-8")
+    ast.parse(source)
