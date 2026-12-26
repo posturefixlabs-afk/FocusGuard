@@ -127,6 +127,22 @@ The deployment module can generate managed Firefox and Chromium policies and a r
 
 The nftables rules only restrict conventional outbound TCP/UDP DNS on port 53. They are not a complete encrypted-DNS, VPN, proxy or tunnel defence and are not automatically loaded into the live firewall.
 
+## Local management dashboard
+
+Start the authenticated, loopback-only dashboard from a terminal:
+
+```bash
+sudo focusguard dashboard
+```
+
+Open `http://127.0.0.1:8765` on the same computer and enter the access token
+printed in the terminal. The dashboard can inspect policy state, toggle the
+optional social/entertainment categories, and manage timed focus sessions.
+Policy changes are applied to the single recorded DNS backend and rolled back
+if verification fails. The server refuses non-loopback binding and requires a
+bearer token for API requests. Do not expose this dashboard through a reverse
+proxy or port forward.
+
 ## Focus sessions and recurring schedules
 
 Add reviewed social and/or entertainment domain lists before using focus mode.
