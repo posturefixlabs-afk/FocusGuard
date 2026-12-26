@@ -23,7 +23,7 @@ def render_dnsmasq_config(domains: set[str], upstreams: tuple[str, ...] = DEFAUL
         "# Managed by FocusGuard. Changes inside this file may be replaced.",
         "no-resolv", "no-hosts", "bind-interfaces",
         "listen-address=127.0.0.1", "listen-address=::1",
-        "cache-size=10000", "domain-needed", "bogus-priv",
+        "cache-size=10000", "domain-needed", "bogus-priv", "user=dnsmasq",
         "stop-dns-rebind",
     ]
     lines.extend(f"server={server}" for server in servers)
