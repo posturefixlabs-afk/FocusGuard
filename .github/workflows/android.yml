@@ -2,13 +2,8 @@ name: Android companion
 on:
   push:
     branches: ["**"]
-    paths:
-      - "android/**"
-      - ".github/workflows/android.yml"
   pull_request:
-    paths:
-      - "android/**"
-      - ".github/workflows/android.yml"
+  workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest
