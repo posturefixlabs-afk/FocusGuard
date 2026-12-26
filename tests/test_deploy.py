@@ -6,7 +6,7 @@ def test_preflight_reports_core_tools(monkeypatch):
     monkeypatch.setattr(deploy.os, "geteuid", lambda: 1000)
     result = deploy.preflight()
     assert result["root"] is False
-    assert set(result) == {"root", "systemd", "dnsmasq", "nft", "firefox", "chromium"}
+    assert set(result) == {"root", "systemd", "networkmanager", "dnsmasq", "nft", "firefox", "chromium"}
 
 def test_deployment_preserves_first_original_and_writes_managed_files(tmp_path, monkeypatch):
     monkeypatch.setattr(deploy.os, "geteuid", lambda: 0)
