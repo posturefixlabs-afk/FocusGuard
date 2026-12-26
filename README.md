@@ -68,7 +68,14 @@ First inspect the machine and policy:
 
 ```bash
 focusguard status
+focusguard doctor
 ```
+
+`focusguard doctor` performs read-only live checks for the systemd-resolved
+backend: service activity, global resolver routing, one blocked-domain answer,
+and a normal DNS lookup. It exits non-zero if a required check fails. It does
+not activate, repair, or modify the system. Run it after activation, reboot,
+network changes, and whenever browsing behavior looks incorrect.
 
 For a host using NetworkManager's dnsmasq plugin, use:
 
