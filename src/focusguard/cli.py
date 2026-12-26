@@ -10,7 +10,7 @@ from .deploy import preflight
 from .runtime import diagnose_active_backend
 from .focus import DEFAULT_STATE as DEFAULT_FOCUS_STATE, focus_status, start_focus, stop_focus, tick_focus
 from .scheduler import DEFAULT_SCHEDULES, add_schedule, list_schedules, remove_schedule, tick_schedules
-from .dashboard import serve_dashboard
+from .dashboard import create_dashboard_certificate, serve_dashboard
 from .watchdog import install_watchdog, recover_resolved_service, remove_watchdog
 from .dns import DEFAULT_UPSTREAMS
 from .domains import normalize_domain
@@ -40,7 +40,20 @@ def require_root() -> None:
 
 def command_dashboard(args: argparse.Namespace) -> int:
     require_root()
-    serve_dashboard(port=args.port)
+    serve_dashboard(port=args.port, host=args.host,
+                    certfile=Path(args.cert) if args.cert else None,
+                    keyfile=Path(args.key) if args.key else None)
+    return 0
+
+
+def command_dashboard_cert(args: argparse.Namespace) -> int:
+    require_root()
+    fingerprint = create_dashboard_certificate(
+        args.ip, certfile=Path(args.cert), keyfile=Path(args.key)
+    )
+    print(f"Created TLS certificate for {args.ip}.")
+    print(f"SHA-256 fingerprint: {fingerprint}")
+    print("Keep the private key secret. The Android app must pin this exact fingerprint.")
     return 0
 
 
@@ -271,7 +284,8 @@ def build_parser() -> argparse.ArgumentParser:
         ("preflight", command_preflight, "check Linux protection prerequisites"),
         ("init", command_init, "create the system policy"),
         ("status", command_status, "show current protection status"),
-        ("dashboard", command_dashboard, "run the local authenticated management dashboard"),
+        ("dashboard", command_dashboard, "run the authenticated management dashboard"),
+        ("dashboard-cert", command_dashboard_cert, "create a pinned TLS certificate for explicit LAN access"),
         ("doctor", command_doctor, "run read-only live protection diagnostics"),
         ("watchdog", command_watchdog, "recover an inactive dedicated DNS service and expire focus sessions"),
         ("focus-start", command_focus_start, "start a timed focus session"),
@@ -296,6 +310,13 @@ def build_parser() -> argparse.ArgumentParser:
         command = sub.add_parser(name, help=help_text)
         if name == "dashboard":
             command.add_argument("--port", type=int, default=8765)
+            command.add_argument("--host", default="127.0.0.1", help="loopback by default; a private LAN IPv4 address requires TLS")
+            command.add_argument("--cert", help="TLS certificate path for LAN mode")
+            command.add_argument("--key", help="TLS private key path for LAN mode")
+        if name == "dashboard-cert":
+            command.add_argument("--ip", required=True, help="private LAN IPv4 address to include in the certificate")
+            command.add_argument("--cert", default="/etc/focusguard/dashboard.crt")
+            command.add_argument("--key", default="/etc/focusguard/dashboard.key")
         if name == "focus-start":
             command.add_argument("minutes", type=int)
         if name == "schedule-add":
