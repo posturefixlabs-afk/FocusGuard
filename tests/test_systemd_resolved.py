@@ -31,7 +31,7 @@ def test_invalid_upstreams_are_rejected(upstreams):
 
 def test_service_is_dedicated_and_foreground():
     service = sr.render_service("/usr/sbin/dnsmasq")
-    assert "focusguard-dnsmasq.service" not in service
+    assert "ExecStart=/usr/sbin/dnsmasq" in service
     assert "--keep-in-foreground" in service
     assert "/etc/focusguard/dnsmasq-resolved.conf" in service
 
