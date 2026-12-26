@@ -33,6 +33,7 @@ def test_activate_firewall_validates_enables_and_records_state(tmp_path, monkeyp
     monkeypatch.setattr(firewall.os, "geteuid", lambda: 0)
     monkeypatch.setattr(firewall.shutil, "which", lambda name: "/usr/sbin/nft")
     monkeypatch.setattr(firewall.pwd, "getpwnam", lambda name: type("Account", (), {"pw_uid": 108})())
+    monkeypatch.setattr(firewall, "_dnsmasq_process_running", lambda uid: True)
     rules = tmp_path / "firewall.nft"
     rules.write_text(firewall.render_nftables_rules())
     state = tmp_path / "state.json"
@@ -119,3 +120,23 @@ def test_rollback_firewall_disables_service_and_removes_managed_table(tmp_path, 
     assert ["systemctl", "disable", "--now", "focusguard-firewall.service"] in calls
     assert not service.exists()
     assert not state.exists()
+
+
+def test_firewall_refuses_when_dnsmasq_is_not_running_as_service_user(tmp_path, monkeypatch):
+    monkeypatch.setattr(firewall.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(firewall.shutil, "which", lambda name: "/usr/sbin/nft")
+    monkeypatch.setattr(firewall.pwd, "getpwnam", lambda name: type("Account", (), {"pw_uid": 108})())
+    monkeypatch.setattr(firewall, "_dnsmasq_process_running", lambda uid: False)
+    rules = tmp_path / "firewall.nft"
+    rules.write_text(firewall.render_nftables_rules())
+    calls = []
+    def runner(args, **kwargs):
+        calls.append(args)
+        return CompletedProcess(args, 1, "", "")
+    with pytest.raises(RuntimeError, match="must be running as the dnsmasq system account"):
+        firewall.activate_firewall(
+            rules_path=rules, state_path=tmp_path / "state",
+            service_path=tmp_path / "service", runner=runner,
+        )
+    assert calls == [["nft", "list", "table", "inet", "focusguard"]]
+    assert not (tmp_path / "service").exists()
