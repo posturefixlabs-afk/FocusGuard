@@ -1,67 +1,126 @@
 # FocusGuard
 
-FocusGuard is a personal website-blocking project. The first milestone targets Linux Mint; Android support will follow after the Linux protection engine has been tested on real hardware.
+FocusGuard is a personal website-blocking project. Phase 1 targets Linux Mint; Android support follows only after Linux acceptance tests pass on real hardware.
 
-## Goals
+## Linux Phase 1 capabilities
 
-- Block selected domains across browsers using operating-system-level controls.
-- Keep adult-content protection mandatory in the policy model.
-- Make productivity categories (social media, entertainment, custom sites) configurable.
-- Make system changes explicit, reversible, and auditable.
-- Add browser policy and DNS enforcement in later Linux milestones.
-- Add an Android agent after Linux acceptance tests pass.
+- Validates policy domains and keeps the adult category mandatory.
+- Imports locally reviewed domain feeds only after exact SHA-256 verification.
+- Supports hosts-file filtering with a first-original backup and rollback.
+- Supports explicit NetworkManager dnsmasq integration and a separate systemd-resolved backend, both with backups, resolver verification and rollback.
+- Generates managed Firefox and Chromium policy files.
+- Generates reviewable nftables rules for conventional DNS port 53 restrictions.
+- Includes automated tests for policy, feed parsing, configuration rendering, deployment and rollback logic.
 
-## Linux MVP status
-
-The current branch contains the first policy and hosts-file engine. It is an early development build, not yet a complete tamper-resistant blocker.
-
-### Requirements
+## Requirements
 
 - Linux Mint / Ubuntu-based distribution
 - Python 3.10+
-- sudo access for system installation and applying /etc/hosts changes
+- sudo access for system changes
+- NetworkManager and dnsmasq for DNS integration
 
-### Install for development
+## Development install
 
 ```bash
 git clone https://github.com/posturefixlabs-afk/FocusGuard.git
 cd FocusGuard
-git switch feature/linux-protection-v1
+git switch feature/linux-phase1-complete
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e . pytest
 pytest -q
 ```
 
-### Initial commands
+## Configure a reviewed adult-domain feed
+
+FocusGuard deliberately ships without silently trusting an unreviewed third-party list. Obtain a feed from a source you have reviewed, save it locally as a plain-domain or hosts-format text file, and obtain its expected SHA-256 through a separately trusted review channel.
 
 ```bash
-sudo focusguard init
-focusguard status
-sudo focusguard add example.com --category adult
-sudo focusguard apply
+sha256sum domains.txt
+sudo focusguard import-feed domains.txt --sha256 YOUR_REVIEWED_SHA256 --category adult
 ```
 
-Replace example.com with a domain you deliberately want to test. Do not add a large list until its source and quality have been reviewed.
+The SHA-256 must be independently reviewed. Computing a digest from the same untrusted download does not establish that the feed is safe or authentic. Feed parsing has a 10 MiB size limit and rejects invalid/empty content.
 
-To restore the original hosts file:
+A reviewed snapshot is maintained in this repository. Its five immutable source revisions, attribution notes, exclusion record, source hashes and generated-feed hash are in `data/adult-sources.json`. Rebuild it with:
 
 ```bash
+python tools/build_adult_blocklist.py
+```
+
+The current committed snapshot contains 76,831 unique domains. Its expected SHA-256 is recorded in the manifest. Review the source and attribution documentation in [docs/adult-blocklist.md](docs/adult-blocklist.md) before importing it. To import this exact reviewed snapshot:
+
+```bash
+sudo focusguard import-feed data/adult-domains.txt --sha256 e18509a5549080ab5aac8548e77e45591b064f06b6c2d580b44318d446381e0a --category adult
+```
+
+Importing only updates the local policy; it does not activate DNS enforcement.
+
+You can also add an individual domain:
+
+```bash
+sudo focusguard add example.com --category adult
+```
+
+## Activate DNS filtering
+
+First inspect the machine and policy:
+
+```bash
+focusguard status
+```
+
+For a host using NetworkManager's dnsmasq plugin, use:
+
+```bash
+sudo focusguard network-activate
+sudo focusguard network-rollback
+```
+
+For a host whose `/etc/resolv.conf` uses the systemd-resolved stub at `127.0.0.53`, use the separate systemd-resolved backend instead:
+
+```bash
+sudo focusguard resolved-activate
+sudo focusguard resolved-rollback
+```
+
+Do not run both DNS backends together. The systemd-resolved backend installs a dedicated loopback-only dnsmasq service and routes the global DNS domain to it while retaining the systemd-resolved stub listener. Its default upstreams are Cloudflare DNS (1.1.1.1 and 1.0.0.1); choose another provider with repeatable `--upstream` options:
+
+```bash
+sudo focusguard resolved-activate --upstream 9.9.9.9 --upstream 149.112.112.112
+```
+
+Both activation paths are explicit and transactional: they inspect for conflicting settings, preserve first-original backups, verify a blocked-domain lookup and attempt restoration if activation fails. Review the resolver-specific limitations in [the Linux security model](docs/linux-phase1-security-model.md) before activation. In particular, systemd-resolved uses static upstream IPs and does not automatically follow DHCP-advertised DNS changes.
+
+## Hosts-file, browser and firewall layers
+
+The separate hosts-file layer can be applied and rolled back with:
+
+```bash
+sudo focusguard apply
 sudo focusguard rollback
 ```
 
-The rollback backup is created once at /var/lib/focusguard/hosts.original. Keep it safe.
+The deployment module can generate managed Firefox and Chromium policies and a reviewable nftables rules file. These artifacts are not automatically applied by DNS activation. Browser policy locations vary between distro packages, Snap, Flatpak and vendor builds; verify that the actual installed browser reads the policy before relying on it.
 
-## Security limitations
+The nftables rules only restrict conventional outbound TCP/UDP DNS on port 53. They are not a complete encrypted-DNS, VPN, proxy or tunnel defence and are not automatically loaded into the live firewall.
 
-No software running on a device can promise literal zero bypass when the device owner retains unrestricted administrator/root access or can reset/reinstall the operating system. The Linux MVP currently uses /etc/hosts; this does not by itself block every DNS-over-HTTPS implementation, VPN, proxy, alternate network, or direct-IP connection. Browser policies, enforced DNS, firewall rules, service hardening, tamper detection, and recovery controls are planned and must be tested before describing the system as strict.
+## Security limits and acceptance
 
-Adult protection is mandatory in the policy model, but a mandatory setting in application code is not equivalent to an unbypassable operating-system security boundary.
+No local program can promise zero bypass when a device owner retains unrestricted root access or can reinstall the OS. DNS filtering does not comprehensively defeat DNS-over-HTTPS, DNS-over-TLS, VPNs, proxies, tunnels, alternate browsers or direct-IP access.
 
-## Development principles
+Automated CI validates code paths in GitHub's Ubuntu runner. It does not prove compatibility with every Linux Mint installation, browser policy pickup, firewall behavior, reboot persistence, network reconnection or real-world blocklist coverage.
 
-- Never silently overwrite unrelated system configuration.
-- Back up before changing system files.
-- Prefer atomic writes and explicit rollback.
-- Test policy logic without requiring root.
-- Do not claim a protection layer works until it has passed real-device tests.
+### Target-machine integration evidence (Linux Mint, 2026-12-26)
+
+The systemd-resolved backend was exercised on the target Linux Mint machine using the committed 76,831-domain adult policy.
+
+- **Activation and DNS behavior:** activation reported successful verification. The configured test domain returned `0.0.0.0` for A and `::` for AAAA. `example.com` resolved normally, and outbound connectivity to `1.1.1.1` succeeded with no packet loss in the three-packet check.
+- **Rollback:** rollback restored the previous systemd-resolved configuration. The dedicated dnsmasq service became inactive, the global resolver override disappeared, Wi-Fi DNS returned to `192.168.18.1`, and `example.com` resolved normally.
+- **Reboot persistence:** with filtering deliberately left active, the machine was rebooted. After startup, the dnsmasq service was still enabled and active, global DNS still routed through `127.0.0.1`, the test domain remained blocked for A and AAAA, `example.com` resolved, and outbound connectivity succeeded with no packet loss in the three-packet check.
+- **Wi-Fi reconnection:** the active `Home` Wi-Fi profile was disconnected and reconnected through NetworkManager. The connection returned successfully; dnsmasq remained active, global DNS remained routed through `127.0.0.1`, both test DNS families remained blocked, `example.com` resolved and outbound connectivity succeeded with no packet loss in the three-packet check.
+- **Automated verification:** 90 tests passed locally on commit `e642f89` before the subsequent `.gitignore`-only commit; `pip check` reported no broken requirements. GitHub Actions also passed 90 tests on `e642f89`. The later `.gitignore` commit did not change application code.
+
+These results establish activation/rollback, reboot persistence and same-profile Wi-Fi reconnection on one Linux Mint machine. They do **not** establish recovery when switching to a different network or when DHCP advertises different upstream DNS servers. Browser policy pickup, live firewall enforcement and resistance to DoH/VPN/proxy bypass also remain unverified. The backend's upstream DNS addresses are static unless explicitly reconfigured. Do not describe Phase 1 as tamper-resistant or universally bypass-proof.
+
+See [the Linux security model](docs/linux-phase1-security-model.md) for the protection layers, limitations and acceptance evidence.

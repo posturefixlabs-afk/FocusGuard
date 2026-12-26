@@ -6,13 +6,20 @@ import os
 from pathlib import Path
 import sys
 
+from .deploy import preflight
+from .dns import DEFAULT_UPSTREAMS
 from .domains import normalize_domain
+from .feeds import parse_verified_feed
 from .hosts import BEGIN, apply_hosts, rollback_hosts
+from .networkmanager import activate_networkmanager, rollback_networkmanager
+from .systemd_resolved import activate_systemd_resolved, rollback_systemd_resolved
 from .policy import Policy, default_policy
 
 CONFIG = Path("/etc/focusguard/policy.json")
 HOSTS = Path("/etc/hosts")
 BACKUP = Path("/var/lib/focusguard/hosts.original")
+NETWORKMANAGER_STATE = Path("/var/lib/focusguard/networkmanager-state.json")
+SYSTEMD_RESOLVED_STATE = Path("/var/lib/focusguard/systemd-resolved-state.json")
 
 
 def load_policy() -> Policy:
@@ -22,6 +29,14 @@ def load_policy() -> Policy:
 def require_root() -> None:
     if os.geteuid() != 0:
         raise PermissionError("this command changes system protection; run it with sudo")
+
+
+def command_preflight(_: argparse.Namespace) -> int:
+    print("FocusGuard Linux preflight")
+    for name, available in preflight().items():
+        state = "available" if available else "missing"
+        print(f"{name}: {state}")
+    return 0
 
 
 def command_init(_: argparse.Namespace) -> int:
@@ -43,7 +58,10 @@ def command_status(_: argparse.Namespace) -> int:
     print(f"Managed hosts block: {'present' if BEGIN in hosts_text else 'not installed'}")
     print(f"Mandatory adult domains configured: {len(policy.categories.get('adult', set()))}")
     print(f"Effective blocked domains: {len(policy.effective_domains())}")
-    print("Warning: hosts-based filtering alone does not defeat every DoH, VPN, proxy or administrator bypass.")
+    print(f"NetworkManager integration state: {'recorded' if NETWORKMANAGER_STATE.exists() else 'not configured'}")
+    print(f"systemd-resolved integration state: {'recorded' if SYSTEMD_RESOLVED_STATE.exists() else 'not configured'}")
+    print("Note: recorded integration state does not verify service health or the live DNS route.")
+    print("Warning: DNS and hosts filtering do not defeat every DoH, VPN, proxy or administrator bypass.")
     return 0
 
 
@@ -57,7 +75,23 @@ def command_add(args: argparse.Namespace) -> int:
         policy.categories.setdefault(args.category, set()).add(domain)
         policy.enabled_categories.add(args.category)
     policy.save(CONFIG)
-    print(f"Added {domain} to {args.category}. Run 'sudo focusguard apply' to enforce.")
+    print(f"Added {domain} to {args.category}. Re-run network activation or apply to update enforcement.")
+    return 0
+
+
+def command_import_feed(args: argparse.Namespace) -> int:
+    require_root()
+    content = Path(args.file).read_bytes()
+    domains = parse_verified_feed(content, args.sha256)
+    policy = load_policy()
+    if args.category == "custom":
+        policy.custom_domains.update(domains)
+    else:
+        policy.categories.setdefault(args.category, set()).update(domains)
+        policy.enabled_categories.add(args.category)
+    policy.save(CONFIG)
+    print(f"Imported {len(domains)} verified domains into {args.category}.")
+    print("The supplied SHA-256 must come from a separately trusted review channel.")
     return 0
 
 
@@ -77,21 +111,63 @@ def command_rollback(_: argparse.Namespace) -> int:
     return 0
 
 
+def command_network_activate(_: argparse.Namespace) -> int:
+    require_root()
+    activate_networkmanager(load_policy())
+    print("NetworkManager DNS filtering activated and local resolver verified.")
+    print("Rollback command: sudo focusguard network-rollback")
+    return 0
+
+
+def command_network_rollback(_: argparse.Namespace) -> int:
+    require_root()
+    rollback_networkmanager()
+    print("Restored the previous NetworkManager DNS configuration.")
+    return 0
+
+
+def command_resolved_activate(args: argparse.Namespace) -> int:
+    require_root()
+    activate_systemd_resolved(load_policy(), upstreams=tuple(args.upstream) if args.upstream else DEFAULT_UPSTREAMS)
+    print("systemd-resolved DNS filtering activated and verified.")
+    print("Rollback command: sudo focusguard resolved-rollback")
+    return 0
+
+
+def command_resolved_rollback(_: argparse.Namespace) -> int:
+    require_root()
+    rollback_systemd_resolved()
+    print("Restored the previous systemd-resolved configuration.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="focusguard", description="Linux website-blocking engine")
     sub = parser.add_subparsers(dest="command", required=True)
     commands = [
+        ("preflight", command_preflight, "check Linux protection prerequisites"),
         ("init", command_init, "create the system policy"),
         ("status", command_status, "show current protection status"),
         ("add", command_add, "add a domain to a category"),
+        ("import-feed", command_import_feed, "import a locally reviewed SHA-256-verified domain feed"),
         ("apply", command_apply, "apply the policy to /etc/hosts"),
         ("rollback", command_rollback, "restore the original /etc/hosts backup"),
+        ("network-activate", command_network_activate, "activate NetworkManager DNS filtering with automatic failure rollback"),
+        ("network-rollback", command_network_rollback, "restore the previous NetworkManager DNS configuration"),
+        ("resolved-activate", command_resolved_activate, "activate dedicated systemd-resolved DNS filtering"),
+        ("resolved-rollback", command_resolved_rollback, "restore the previous systemd-resolved configuration"),
     ]
     for name, handler, help_text in commands:
         command = sub.add_parser(name, help=help_text)
+        if name == "resolved-activate":
+            command.add_argument("--upstream", action="append", metavar="IP", help="explicit upstream DNS server (repeatable; defaults to Cloudflare 1.1.1.1 and 1.0.0.1)")
         if name == "add":
             command.add_argument("domain")
             command.add_argument("--category", default="custom", choices=["custom", "adult", "social", "entertainment"])
+        if name == "import-feed":
+            command.add_argument("file")
+            command.add_argument("--sha256", required=True)
+            command.add_argument("--category", default="adult", choices=["custom", "adult", "social", "entertainment"])
         command.set_defaults(handler=handler)
     return parser
 
@@ -100,7 +176,7 @@ def main() -> None:
     args = build_parser().parse_args()
     try:
         result = args.handler(args)
-    except (OSError, ValueError, PermissionError) as exc:
+    except (OSError, ValueError, PermissionError, RuntimeError) as exc:
         print(f"FocusGuard: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     raise SystemExit(result)
