@@ -10,7 +10,7 @@ import sys
 
 from .deploy import install_reviewed_configs, preflight, rollback_reviewed_configs
 from .firewall import activate_firewall, rollback_firewall
-from .runtime import diagnose_active_backend
+from .runtime import diagnose_active_backend, recover_networkmanager
 from .focus import DEFAULT_STATE as DEFAULT_FOCUS_STATE, focus_status, start_focus, stop_focus, tick_focus
 from .scheduler import DEFAULT_SCHEDULES, add_schedule, list_schedules, remove_schedule, tick_schedules
 from .dashboard import create_dashboard_certificate, serve_dashboard
@@ -128,8 +128,11 @@ def command_watchdog(_: argparse.Namespace) -> int:
         print("[WARN] Both DNS backend manifests exist; refusing automatic recovery.")
         return 1
     if NETWORKMANAGER_STATE.exists() and not SYSTEMD_RESOLVED_STATE.exists():
-        print("[INFO] NetworkManager backend active; DNS service recovery is not required by this watchdog.")
-        return 0
+        passed, detail = recover_networkmanager(
+            load_policy(), state_path=NETWORKMANAGER_STATE
+        )
+        print(f"[{'OK' if passed else 'WARN'}] {detail}")
+        return 0 if passed else 1
     if not SYSTEMD_RESOLVED_STATE.exists():
         print("[WARN] No systemd-resolved activation manifest; run 'focusguard doctor'.")
         return 1
