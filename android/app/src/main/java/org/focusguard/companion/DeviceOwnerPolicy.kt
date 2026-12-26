@@ -3,6 +3,7 @@ package org.focusguard.companion
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.os.Build
 import android.os.UserManager
 
 object DeviceOwnerPolicy {
@@ -29,6 +30,12 @@ object DeviceOwnerPolicy {
         manager.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_VPN)
         manager.addUserRestriction(admin, UserManager.DISALLOW_FACTORY_RESET)
         manager.addUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
+        manager.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
+        manager.addUserRestriction(admin, UserManager.DISALLOW_ADD_USER)
+        manager.addUserRestriction(admin, UserManager.DISALLOW_USER_SWITCH)
+        if (Build.VERSION.SDK_INT >= 29) {
+            manager.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+        }
         manager.setAlwaysOnVpnPackage(admin, context.packageName, false)
         return "Device Owner active • uninstall restricted • VPN always-on • VPN lockdown OFF"
     }
