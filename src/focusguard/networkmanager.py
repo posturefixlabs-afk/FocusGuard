@@ -1,8 +1,8 @@
 """Transactional NetworkManager dnsmasq integration for Linux Mint.
 
-The module is intentionally explicit: generating config is side-effect free;
-activation writes two managed drop-ins, restarts NetworkManager, verifies the
-local resolver, and restores the previous files if activation fails.
+Activation is explicit. It backs up existing files, installs managed drop-ins,
+restarts NetworkManager, verifies the local resolver and a blocked-domain DNS
+answer, and restores the previous files if any step fails.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import shutil
 import subprocess
 from typing import Callable
 
-from .dns import render_dnsmasq_config
+from .domains import normalize_domain
 from .hosts import atomic_write
 from .policy import Policy
 
@@ -29,11 +29,10 @@ def render_nm_config() -> str:
 
 
 def render_nm_dnsmasq_config(domains: set[str]) -> str:
-    """Render NetworkManager's dnsmasq snippet (upstreams remain NM-managed)."""
-    from .domains import normalize_domain
-
+    """Render NetworkManager's dnsmasq snippet; upstream DNS remains NM-managed."""
+    normalized = sorted({normalize_domain(item) for item in domains})
     lines = ["# Managed by FocusGuard; NetworkManager supplies upstream DNS."]
-    for domain in sorted({normalize_domain(item) for item in domains}):
+    for domain in normalized:
         lines.extend((f"address=/{domain}/0.0.0.0", f"address=/{domain}/::"))
     return "\n".join(lines) + "\n"
 
@@ -44,18 +43,22 @@ def _check_root() -> None:
 
 
 def _check_networkmanager(root: Path) -> None:
-    if not (root / "run/NetworkManager").exists() and root == Path("/"):
-        raise RuntimeError("NetworkManager does not appear to be running")
-    if root == Path("/") and shutil.which("nmcli") is None:
-        raise RuntimeError("nmcli is required for NetworkManager integration")
+    if root == Path("/"):
+        if not (root / "run/NetworkManager").exists():
+            raise RuntimeError("NetworkManager does not appear to be running")
+        if shutil.which("nmcli") is None:
+            raise RuntimeError("nmcli is required for NetworkManager integration")
+        if shutil.which("dnsmasq") is None:
+            raise RuntimeError("dnsmasq is required for NetworkManager's DNS filtering plugin")
 
 
 def _check_conflicts(root: Path) -> None:
+    candidates = [root / "etc/NetworkManager/NetworkManager.conf"]
     directory = root / "etc/NetworkManager/conf.d"
-    if not directory.exists():
-        return
-    for path in sorted(directory.glob("*.conf")):
-        if path.name == NM_CONF_REL.name:
+    if directory.exists():
+        candidates.extend(sorted(directory.glob("*.conf")))
+    for path in candidates:
+        if path.name == NM_CONF_REL.name or not path.exists():
             continue
         parser = configparser.ConfigParser()
         try:
@@ -67,7 +70,7 @@ def _check_conflicts(root: Path) -> None:
             if value not in {"default", "dnsmasq"}:
                 raise RuntimeError(
                     f"conflicting NetworkManager DNS setting in {path}: dns={value}; "
-                    "resolve this manually before enabling FocusGuard"
+                    "resolve it manually before enabling FocusGuard"
                 )
 
 
@@ -97,15 +100,18 @@ def activate_networkmanager(
     root: Path = Path("/"),
     runner: Callable = subprocess.run,
 ) -> None:
-    """Activate NM's dnsmasq plugin and roll back files if restart/verification fails."""
+    """Enable NetworkManager's dnsmasq plugin with verification and auto-rollback."""
     _check_root()
     _check_networkmanager(root)
     _check_conflicts(root)
-    etc = root / "etc"
+    effective_domains = policy.effective_domains()
+    if not effective_domains:
+        raise RuntimeError("no blocked domains are configured; import a reviewed feed or add domains before activation")
+
     state_path = root / STATE_REL
     targets = (
-        (etc / NM_CONF_REL.relative_to("etc"), render_nm_config()),
-        (etc / DNS_CONF_REL.relative_to("etc"), render_nm_dnsmasq_config(effective_domains)),
+        (root / NM_CONF_REL, render_nm_config()),
+        (root / DNS_CONF_REL, render_nm_dnsmasq_config(effective_domains)),
     )
     records: list[dict] = []
     try:
@@ -114,7 +120,8 @@ def activate_networkmanager(
             records.append(_snapshot(target, backup))
             atomic_write(target, rendered)
         state_path.parent.mkdir(parents=True, exist_ok=True)
-        state_path.write_text(json.dumps({"files": records}, indent=2) + "\n", encoding="utf-8")
+        atomic_write(state_path, json.dumps({"files": records}, indent=2) + "\n")
+
         if root == Path("/"):
             runner(["nmcli", "general", "reload"], check=True, capture_output=True, text=True)
             runner(["systemctl", "restart", "NetworkManager"], check=True, capture_output=True, text=True)
@@ -126,6 +133,13 @@ def activate_networkmanager(
             }
             if not ({"127.0.0.1", "::1"} & nameservers):
                 raise RuntimeError("system resolver is not pointing at NetworkManager's local DNS proxy")
+            test_domain = sorted(effective_domains)[0]
+            query = runner(
+                ["getent", "ahostsv4", test_domain],
+                check=False, capture_output=True, text=True,
+            )
+            if query.returncode != 0 or "0.0.0.0" not in query.stdout:
+                raise RuntimeError(f"DNS filtering verification failed for {test_domain}")
     except Exception:
         _restore_records(records)
         if root == Path("/"):
