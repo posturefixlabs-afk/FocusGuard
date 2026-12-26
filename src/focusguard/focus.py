@@ -30,7 +30,7 @@ def _read_state(path: Path) -> dict | None:
 
 def start_focus(
     policy: Policy, minutes: int, *, policy_path: Path, state_path: Path = DEFAULT_STATE,
-    apply: Callable = apply_active_policy, now: float | None = None,
+    apply: Callable = apply_active_policy, now: float | None = None, source: str = "manual",
 ) -> dict:
     if isinstance(minutes, bool) or not isinstance(minutes, int) or not 5 <= minutes <= MAX_DURATION_MINUTES:
         raise ValueError(f"focus duration must be between 5 and {MAX_DURATION_MINUTES} minutes")
@@ -51,7 +51,7 @@ def start_focus(
         "previous_enabled_categories": sorted(policy.enabled_categories),
         "ends_at": current + minutes * 60,
         "duration_minutes": minutes,
-        "source": "manual",
+        "source": source,
     }
     policy.enabled_categories.update({"social", "entertainment"})
     try:
