@@ -10,6 +10,11 @@ def test_dnsmasq_rejects_invalid_domains():
     with pytest.raises(ValueError):
         render_dnsmasq_config({"https://example.com"})
 
+def test_resolver_config_ends_with_real_newline():
+    rendered = render_resolver_config("1.1.1.1")
+    assert rendered == "server=1.1.1.1\\n"
+    assert "\\\\n" not in rendered
+
 def test_upstream_rejects_newline_injection():
     with pytest.raises(ValueError):
         render_resolver_config("1.1.1.1\nconf-file=/tmp/evil")
