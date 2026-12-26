@@ -14,6 +14,7 @@ from typing import Callable
 from urllib.parse import urlparse
 
 from .focus import DEFAULT_STATE, focus_status, start_focus, stop_focus
+from .app_blocker import DEFAULT_CONFIG as APP_BLOCK_CONFIG, add_blocked_app, load_app_config, remove_blocked_app
 from .hosts import atomic_write
 from .policy import Policy
 from .runtime import diagnose_active_backend
@@ -36,6 +37,7 @@ input{min-width:0;flex:1}.status{font-family:ui-monospace,monospace;white-space:
 <section class="panel"><h2>Protection status</h2><div id="status" class="status">Connect to load status.</div><button id="refresh">Refresh status</button></section>
 <section class="panel"><h2>Blocking categories</h2><p>Adult protection is mandatory and cannot be disabled.</p><div class="row"><label><input type="checkbox" id="social"> Social sites</label><label><input type="checkbox" id="entertainment"> Entertainment</label><button id="save">Apply categories</button></div></section>
 <section class="panel"><h2>Focus session</h2><div class="row"><input id="minutes" type="number" min="5" max="480" value="50"><button id="start">Start focus</button><button id="stop">Stop focus</button></div><small>Starting focus temporarily enables social and entertainment blocking. Automatic expiry needs the watchdog timer.</small></section>
+<section class="panel"><h2>Application blocking</h2><div class="row"><input id="appName" placeholder="Process name, e.g. vlc"><button id="addApp">Block app</button><button id="removeApp">Unblock app</button></div><small>Requires the Linux application-blocker service to be installed. Changes reload automatically.</small></section>
 <script>
 const $=id=>document.getElementById(id);let token=sessionStorage.getItem("fg-token")||"";
 $("token").value=token;
@@ -46,6 +48,8 @@ $("refresh").onclick=refresh;
 $("save").onclick=async()=>{try{await api("/api/categories","POST",{social:$("social").checked,entertainment:$("entertainment").checked});await refresh()}catch(e){alert(e.message)}};
 $("start").onclick=async()=>{try{await api("/api/focus/start","POST",{minutes:Number($("minutes").value)});await refresh()}catch(e){alert(e.message)}};
 $("stop").onclick=async()=>{try{await api("/api/focus/stop","POST",{});await refresh()}catch(e){alert(e.message)}};
+$("addApp").onclick=async()=>{try{await api("/api/apps","POST",{action:"add",process:$("appName").value.trim()});await refresh()}catch(e){alert(e.message)}};
+$("removeApp").onclick=async()=>{try{await api("/api/apps","POST",{action:"remove",process:$("appName").value.trim()});await refresh()}catch(e){alert(e.message)}};
 if(token)refresh();
 </script></body></html>"""
 
@@ -145,6 +149,7 @@ def create_dashboard_server(
                     "domain_counts": {key: len(value) for key, value in policy.categories.items()},
                     "custom_domain_count": len(policy.custom_domains),
                     "focus_session": session,
+                    "application_blocklist": load_app_config(APP_BLOCK_CONFIG),
                 })
             except (OSError, ValueError, RuntimeError) as exc:
                 self._json(500, {"error": str(exc)})
@@ -189,6 +194,21 @@ def create_dashboard_server(
                             pass
                         raise
                     self._json(200, {"ok": True, "enabled_categories": sorted(policy.enabled_categories)})
+                    return
+                if path == "/api/apps":
+                    config = load_app_config(APP_BLOCK_CONFIG)
+                    if not config.get("target_user"):
+                        raise RuntimeError("configure the application blocker target user with 'sudo focusguard app-block-add NAME' first")
+                    process = data.get("process")
+                    action = data.get("action")
+                    if action == "add":
+                        updated = add_blocked_app(process, config["target_user"], path=APP_BLOCK_CONFIG)
+                    elif action == "remove":
+                        remove_blocked_app(process, path=APP_BLOCK_CONFIG)
+                        updated = load_app_config(APP_BLOCK_CONFIG)
+                    else:
+                        raise ValueError("application action must be add or remove")
+                    self._json(200, {"ok": True, "application_blocklist": updated})
                     return
                 if path == "/api/focus/start":
                     minutes = data.get("minutes")
