@@ -127,6 +127,31 @@ The deployment module can generate managed Firefox and Chromium policies and a r
 
 The nftables rules only restrict conventional outbound TCP/UDP DNS on port 53. They are not a complete encrypted-DNS, VPN, proxy or tunnel defence and are not automatically loaded into the live firewall.
 
+## Optional application blocking
+
+The Linux app blocker can terminate selected processes owned by one non-root
+desktop account. It does not kill system services or processes belonging to
+other users. Choose process names carefully; do not block shells, terminals or
+essential desktop components.
+
+```bash
+sudo focusguard app-block-add firefox
+sudo focusguard app-block-add vlc
+sudo focusguard app-block-list
+sudo focusguard app-blocker-install
+sudo focusguard app-block-remove vlc
+sudo focusguard app-blocker-remove
+```
+
+When invoked through `sudo`, the default target is `SUDO_USER`; use
+`--user USERNAME` to choose explicitly. The service runs with only the
+`CAP_KILL` capability, checks the configured user's process table once per
+second, and reloads the list while running. A matched process receives
+SIGTERM and then SIGKILL after a short grace period. This is intentionally
+opt-in: it can cause unsaved work to be lost. A user with administrator/root
+access can disable or bypass it, and alternate executable names can evade
+process-name matching.
+
 ## Local management dashboard
 
 Start the authenticated, loopback-only dashboard from a terminal:
