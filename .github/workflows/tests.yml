@@ -16,16 +16,22 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip pytest
       - run: python -m pip install -e .
-      - name: Verify reproducible adult blocklist
+      - name: Rebuild and verify expanded adult blocklist
         run: |
           python tools/build_adult_blocklist.py
-          git diff --exit-code -- data/adult-domains.txt
+          cmp data/adult-domains.txt android/app/src/main/assets/adult-domains.txt
+          grep -Fxq "xvideos.com" data/adult-domains.txt
       - run: pytest -q
 
   android-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build expanded adult blocklist for APK
+        run: python tools/build_adult_blocklist.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -37,8 +43,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Assemble Android companion
-        run: gradle --no-daemon -p android :app:assembleDebug
+      - name: Run Android unit tests and assemble companion
+        run: gradle --no-daemon -p android :app:testDebugUnitTest :app:assembleDebug
       - name: Publish debug APK artifact
         uses: actions/upload-artifact@v4
         with:
