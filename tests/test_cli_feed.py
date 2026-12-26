@@ -27,3 +27,19 @@ def test_resolved_activate_cli_accepts_repeatable_upstreams():
     ])
     assert args.command == "resolved-activate"
     assert args.upstream == ["9.9.9.9", "149.112.112.112"]
+
+
+def test_status_reports_configuration_state_without_claiming_runtime_health(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "CONFIG", tmp_path / "policy.json")
+    monkeypatch.setattr(cli, "HOSTS", tmp_path / "hosts")
+    monkeypatch.setattr(cli, "NETWORKMANAGER_STATE", tmp_path / "networkmanager-state.json")
+    monkeypatch.setattr(cli, "SYSTEMD_RESOLVED_STATE", tmp_path / "resolved-state.json")
+    cli.HOSTS.write_text("127.0.0.1 localhost\n", encoding="utf-8")
+    cli.SYSTEMD_RESOLVED_STATE.write_text("{}", encoding="utf-8")
+
+    assert cli.command_status(Namespace()) == 0
+    output = capsys.readouterr().out
+    assert "systemd-resolved integration state: recorded" in output
+    assert "NetworkManager integration state: not configured" in output
+    assert "does not verify service health or the live DNS route" in output
+    assert "systemd-resolved integration: active" not in output
