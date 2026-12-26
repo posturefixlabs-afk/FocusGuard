@@ -42,10 +42,13 @@ def load_app_config(path: Path = DEFAULT_CONFIG) -> dict:
     if data["target_uid"] == 0:
         raise RuntimeError("application blocker must target a non-root user")
     names = data.get("process_names")
-    if not isinstance(names, list):
-        raise RuntimeError("application blocklist names must be a list")
+    if not isinstance(names, list) or any(not isinstance(name, str) for name in names):
+        raise RuntimeError("application blocklist names must be a list of strings")
+    target_user = data.get("target_user")
+    if target_user is not None and not isinstance(target_user, str):
+        raise RuntimeError("application blocklist target user is invalid")
     clean = sorted({_validate_name(name) for name in names})
-    return {"target_uid": data["target_uid"], "target_user": data.get("target_user"), "process_names": clean}
+    return {"target_uid": data["target_uid"], "target_user": target_user, "process_names": clean}
 
 
 def add_blocked_app(
@@ -81,7 +84,7 @@ def remove_blocked_app(name: str, *, path: Path = DEFAULT_CONFIG) -> bool:
     return True
 
 
-def terminate_process(pid: int, *, grace_seconds: float = 0.25) -> None:
+def terminate_process(pid: int, *, grace_seconds: float = 0.75) -> None:
     """Terminate a process without risking PID reuse when pidfds are available."""
     if hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
         descriptor = os.pidfd_open(pid)
@@ -200,13 +203,17 @@ def install_app_blocker(
         raise RuntimeError("add at least one blocked application before installing the service")
     if service_path.exists() and "Managed by FocusGuard" not in service_path.read_text(encoding="utf-8"):
         raise RuntimeError(f"refusing to overwrite unmanaged systemd unit: {service_path}")
+    previous = service_path.read_text(encoding="utf-8") if service_path.exists() else None
     atomic_write(service_path, render_app_blocker_service(executable))
     try:
         runner(["systemctl", "daemon-reload"], check=True, capture_output=True, text=True)
         runner(["systemctl", "enable", "--now", "focusguard-app-blocker.service"],
                check=True, capture_output=True, text=True)
     except Exception:
-        service_path.unlink(missing_ok=True)
+        if previous is None:
+            service_path.unlink(missing_ok=True)
+        else:
+            atomic_write(service_path, previous)
         runner(["systemctl", "daemon-reload"], check=False, capture_output=True, text=True)
         raise
 
@@ -216,7 +223,9 @@ def remove_app_blocker(
 ) -> None:
     if os.geteuid() != 0:
         raise PermissionError("application blocker removal requires root")
-    if service_path.exists() and "Managed by FocusGuard" not in service_path.read_text(encoding="utf-8"):
+    if not service_path.exists():
+        return
+    if "Managed by FocusGuard" not in service_path.read_text(encoding="utf-8"):
         raise RuntimeError(f"refusing to remove unmanaged systemd unit: {service_path}")
     runner(["systemctl", "disable", "--now", "focusguard-app-blocker.service"],
            check=True, capture_output=True, text=True)
