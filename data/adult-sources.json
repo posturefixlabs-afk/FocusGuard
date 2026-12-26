@@ -4,8 +4,8 @@
   "generated_on": "2026-12-26",
   "feed": {
     "path": "data/adult-domains.txt",
-    "unique_domains": null,
-    "sha256": null
+    "unique_domains": 369783,
+    "sha256": "043211fb40f2bce6c2c7e8d2cb9f2d1e6415b481a823626d24e2351eba275ad3"
   },
   "excluded_sources": [
     {
