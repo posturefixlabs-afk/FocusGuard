@@ -169,6 +169,7 @@ class MainActivity : Activity() {
                 override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
                 override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
                     if (chain.isEmpty()) throw java.security.cert.CertificateException("Empty server certificate chain")
+                    chain[0].checkValidity()
                     val actual = MessageDigest.getInstance("SHA-256")
                         .digest(chain[0].encoded)
                         .joinToString("") { "%02x".format(it) }
