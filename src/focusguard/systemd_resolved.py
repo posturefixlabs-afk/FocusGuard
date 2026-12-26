@@ -154,16 +154,38 @@ def _snapshot(target: Path, backup: Path) -> dict:
 
 
 def _restore_records(records: list[dict]) -> None:
+    """Attempt every restore, keeping the resolver drop-in (the first record) last."""
+    errors: list[str] = []
     for record in reversed(records):
         target, backup = Path(record["path"]), Path(record["backup"])
-        if target.is_symlink() or backup.is_symlink():
-            raise RuntimeError(f"refusing rollback through symlink: {target} or {backup}")
-        if record["existed"]:
-            if not backup.exists():
-                raise RuntimeError(f"missing rollback backup: {backup}")
-            atomic_write(target, backup.read_text(encoding="utf-8"))
-        else:
-            target.unlink(missing_ok=True)
+        try:
+            if target.is_symlink() or backup.is_symlink():
+                raise RuntimeError(f"refusing rollback through symlink: {target} or {backup}")
+            if record["existed"]:
+                if not backup.exists():
+                    raise RuntimeError(f"missing rollback backup: {backup}")
+                atomic_write(target, backup.read_text(encoding="utf-8"))
+            else:
+                target.unlink(missing_ok=True)
+        except Exception as exc:
+            errors.append(f"{target}: {exc}")
+    if errors:
+        raise RuntimeError("one or more configuration restores failed: " + "; ".join(errors))
+
+
+def _recover_services(runner: Callable) -> None:
+    """Try both recovery operations even if daemon-reload fails."""
+    errors: list[str] = []
+    for args in (
+        ["systemctl", "daemon-reload"],
+        ["systemctl", "restart", "systemd-resolved.service"],
+    ):
+        try:
+            _run(runner, args)
+        except Exception as exc:
+            errors.append(f"{' '.join(args)}: {exc}")
+    if errors:
+        raise RuntimeError("service recovery failed: " + "; ".join(errors))
 
 
 def _run(runner: Callable, args: list[str], *, check: bool = True):
@@ -174,9 +196,12 @@ def activate_systemd_resolved(
     policy: Policy, *, root: Path = Path("/"),
     upstreams: tuple[str, ...] = DEFAULT_UPSTREAMS,
     runner: Callable = subprocess.run,
+    manage_system: bool | None = None,
 ) -> None:
     """Install the dedicated resolver, then verify filtering via resolvectl."""
     _check_root()
+    if manage_system is None:
+        manage_system = root == Path("/")
     _check_host(root)
     _check_conflicts(root)
     domains = policy.effective_domains()
@@ -205,12 +230,13 @@ def activate_systemd_resolved(
             atomic_write(target, rendered)
         state_path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(state_path, json.dumps({"files": records}, indent=2) + "\n")
-        if root == Path("/"):
+        if manage_system:
             _run(runner, [dnsmasq_path, "--test", "--conf-file=/etc/focusguard/dnsmasq-resolved.conf"])
             _run(runner, ["systemctl", "daemon-reload"])
             _run(runner, ["systemctl", "enable", "--now", "focusguard-dnsmasq.service"])
             _run(runner, ["systemctl", "restart", "systemd-resolved.service"])
-            if "nameserver 127.0.0.53" not in Path("/etc/resolv.conf").read_text(encoding="utf-8"):
+            resolv_conf = root / "etc/resolv.conf"
+            if "nameserver 127.0.0.53" not in resolv_conf.read_text(encoding="utf-8"):
                 raise RuntimeError("systemd-resolved stub listener is not present after activation")
             domain = sorted(domains)[0]
             result = _run(runner, ["resolvectl", "query", domain], check=False)
@@ -218,12 +244,25 @@ def activate_systemd_resolved(
                 raise RuntimeError(f"DNS filtering verification failed for {domain}")
     except Exception as activation_error:
         try:
-            if root == Path("/"):
-                _run(runner, ["systemctl", "disable", "--now", "focusguard-dnsmasq.service"], check=False)
-            _restore_records(records)
-            if root == Path("/"):
-                _run(runner, ["systemctl", "daemon-reload"])
-                _run(runner, ["systemctl", "restart", "systemd-resolved.service"])
+            # Never remove the resolver's 127.0.0.1 route while dnsmasq may still run.
+            # If stopping the service fails, preserve the installed files and state for
+            # manual recovery rather than risking a resolver pointed at a dead service.
+            if manage_system:
+                _run(runner, ["systemctl", "disable", "--now", "focusguard-dnsmasq.service"])
+            restore_error: Exception | None = None
+            try:
+                _restore_records(records)
+            except Exception as exc:
+                restore_error = exc
+            service_error: Exception | None = None
+            if manage_system:
+                try:
+                    _recover_services(runner)
+                except Exception as exc:
+                    service_error = exc
+            if restore_error or service_error:
+                details = "; ".join(str(error) for error in (restore_error, service_error) if error)
+                raise RuntimeError(details)
         except Exception as rollback_error:
             raise RuntimeError(
                 f"systemd-resolved activation failed ({activation_error}); rollback also failed "
@@ -234,10 +273,13 @@ def activate_systemd_resolved(
 
 
 def rollback_systemd_resolved(
-    *, root: Path = Path("/"), runner: Callable = subprocess.run
+    *, root: Path = Path("/"), runner: Callable = subprocess.run,
+    manage_system: bool | None = None,
 ) -> None:
     """Disable the FocusGuard DNS service and restore first-original configuration."""
     _check_root()
+    if manage_system is None:
+        manage_system = root == Path("/")
     state_path = root / STATE_REL
     if not state_path.exists():
         raise FileNotFoundError("no FocusGuard systemd-resolved activation state was found")
@@ -260,10 +302,22 @@ def rollback_systemd_resolved(
             or type(record.get("existed")) is not bool
         ):
             raise RuntimeError("systemd-resolved rollback state contains an unexpected path or value")
-    if root == Path("/"):
+    if manage_system:
+        # Stop first. If this fails, leave the resolver configuration and recovery
+        # manifest intact so the active DNS path is not silently dismantled.
         _run(runner, ["systemctl", "disable", "--now", "focusguard-dnsmasq.service"])
-    _restore_records(records)
-    if root == Path("/"):
-        _run(runner, ["systemctl", "daemon-reload"])
-        _run(runner, ["systemctl", "restart", "systemd-resolved.service"])
+    restore_error: Exception | None = None
+    try:
+        _restore_records(records)
+    except Exception as exc:
+        restore_error = exc
+    service_error: Exception | None = None
+    if manage_system:
+        try:
+            _recover_services(runner)
+        except Exception as exc:
+            service_error = exc
+    if restore_error or service_error:
+        details = "; ".join(str(error) for error in (restore_error, service_error) if error)
+        raise RuntimeError(f"rollback incomplete: {details}")
     state_path.unlink()

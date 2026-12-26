@@ -152,3 +152,86 @@ def test_rollback_rejects_tampered_manifest_paths(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="unexpected path"):
         sr.rollback_systemd_resolved(root=tmp_path)
     assert state.exists()
+
+
+
+def _fake_system_runner(tmp_path, *, fail_once=None, fail_stop=False):
+    from subprocess import CompletedProcess
+
+    calls = []
+    resolv_conf = tmp_path / "etc/resolv.conf"
+    resolv_conf.parent.mkdir(parents=True, exist_ok=True)
+    resolv_conf.write_text("nameserver 127.0.0.53\n")
+
+    def runner(args, *, check=True, capture_output=True, text=True):
+        calls.append(list(args))
+        command = tuple(args)
+        if fail_stop and command[:3] == ("systemctl", "disable", "--now"):
+            result = CompletedProcess(args, 1, "", "simulated stop failure")
+        elif fail_once and command == tuple(fail_once) and not any(
+            tuple(previous) == command for previous in calls[:-1]
+        ):
+            result = CompletedProcess(args, 1, "", "simulated command failure")
+        elif args[0] == "resolvectl":
+            result = CompletedProcess(args, 0, "adult.example: 0.0.0.0\n", "")
+        else:
+            result = CompletedProcess(args, 0, "", "")
+        if check and result.returncode:
+            raise sr.subprocess.CalledProcessError(
+                result.returncode, args, output=result.stdout, stderr=result.stderr
+            )
+        return result
+
+    return runner, calls
+
+
+@pytest.mark.parametrize("failed_command", [
+    ("/usr/sbin/dnsmasq", "--test", "--conf-file=/etc/focusguard/dnsmasq-resolved.conf"),
+    ("systemctl", "daemon-reload"),
+    ("systemctl", "enable", "--now", "focusguard-dnsmasq.service"),
+    ("systemctl", "restart", "systemd-resolved.service"),
+    ("resolvectl", "query", "adult.example"),
+])
+def test_activation_rolls_back_after_service_stage_failures(tmp_path, monkeypatch, failed_command):
+    monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
+    runner, calls = _fake_system_runner(tmp_path, fail_once=failed_command)
+    with pytest.raises(Exception):
+        sr.activate_systemd_resolved(
+            adult_policy(), root=tmp_path, runner=runner, manage_system=True
+        )
+    assert ("systemctl", "disable", "--now", "focusguard-dnsmasq.service") in [
+        tuple(call) for call in calls
+    ]
+    assert not (tmp_path / sr.STATE_REL).exists()
+    assert not (tmp_path / sr.RESOLVED_DROPIN_REL).exists()
+    assert not (tmp_path / sr.DNSMASQ_CONF_REL).exists()
+    assert not (tmp_path / sr.SERVICE_REL).exists()
+
+
+def test_activation_preserves_recovery_state_if_service_cannot_be_stopped(tmp_path, monkeypatch):
+    monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
+    runner, calls = _fake_system_runner(
+        tmp_path,
+        fail_once=("systemctl", "enable", "--now", "focusguard-dnsmasq.service"),
+        fail_stop=True,
+    )
+    with pytest.raises(RuntimeError, match="rollback also failed"):
+        sr.activate_systemd_resolved(
+            adult_policy(), root=tmp_path, runner=runner, manage_system=True
+        )
+    assert (tmp_path / sr.STATE_REL).exists()
+    assert (tmp_path / sr.RESOLVED_DROPIN_REL).exists()
+    assert (tmp_path / sr.DNSMASQ_CONF_REL).exists()
+
+
+def test_rollback_stops_service_before_restoring_resolver_route(tmp_path, monkeypatch):
+    monkeypatch.setattr(sr.os, "geteuid", lambda: 0)
+    runner, calls = _fake_system_runner(tmp_path)
+    sr.activate_systemd_resolved(
+        adult_policy(), root=tmp_path, manage_system=False
+    )
+    sr.rollback_systemd_resolved(root=tmp_path, runner=runner, manage_system=True)
+    stop_index = calls.index(["systemctl", "disable", "--now", "focusguard-dnsmasq.service"])
+    reload_index = calls.index(["systemctl", "daemon-reload"])
+    assert stop_index < reload_index
+    assert not (tmp_path / sr.STATE_REL).exists()
