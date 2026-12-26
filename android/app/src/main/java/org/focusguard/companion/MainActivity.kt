@@ -218,7 +218,7 @@ class MainActivity : Activity() {
             else if (serviceRunning) Color.rgb(255, 190, 80)
             else Color.WHITE
         )
-        protectionButton.text = if (enabled) "Turn protection off" else "Enable protection"
+        protectionButton.text = if (serviceRunning) "Turn protection off" else "Enable protection"
         adultSwitch.setOnCheckedChangeListener(null)
         adultSwitch.isChecked = policy.adultProtectionEnabled()
         configureAdultSwitchListener()
