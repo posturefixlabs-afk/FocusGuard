@@ -90,6 +90,7 @@ def terminate_processes(pids: list[int], *, grace_seconds: float = 2.0) -> None:
         return
     if hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
         descriptors = []
+        fallback = []
         for pid in pids:
             try:
                 descriptor = os.pidfd_open(pid)
@@ -97,15 +98,24 @@ def terminate_processes(pids: list[int], *, grace_seconds: float = 2.0) -> None:
                 descriptors.append(descriptor)
             except ProcessLookupError:
                 continue
-        if descriptors:
+            except OSError:
+                fallback.append(pid)
+        if descriptors or fallback:
             time.sleep(grace_seconds)
         for descriptor in descriptors:
             try:
                 signal.pidfd_send_signal(descriptor, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
             finally:
                 os.close(descriptor)
+        for pid in fallback:
+            try:
+                os.kill(pid, signal.SIGTERM)
+                time.sleep(0.05)
+                os.kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
         return
     alive = []
     for pid in pids:
