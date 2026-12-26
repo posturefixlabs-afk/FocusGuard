@@ -113,3 +113,33 @@ def test_dashboard_certificate_is_pinned_and_private(tmp_path):
     assert cert.exists()
     with pytest.raises(FileExistsError):
         create_dashboard_certificate("192.168.18.12", certfile=cert, keyfile=key)
+
+import time
+
+
+def test_dashboard_rejects_category_edits_during_active_focus(tmp_path):
+    from focusguard.policy import Policy
+    config = tmp_path / "policy.json"
+    state = tmp_path / "session.json"
+    Policy(categories={"adult": {"adult.example"}, "social": {"social.example"}}).save(config)
+    state.write_text(json.dumps({
+        "previous_enabled_categories": ["adult"],
+        "ends_at": time.time() + 600,
+        "duration_minutes": 10,
+        "source": "manual",
+    }))
+    server = create_dashboard_server(token="t" * 40, policy_path=config,
+                                     focus_state=state, port=0, apply=lambda p: None)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with pytest.raises(urllib.error.HTTPError) as error:
+            request(base + "/api/categories", token="t" * 40, method="POST",
+                    body={"social": True, "entertainment": True})
+        assert error.value.code == 400
+        assert Policy.load(config).enabled_categories == {"adult"}
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
