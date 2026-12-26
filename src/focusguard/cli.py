@@ -18,6 +18,8 @@ from .policy import Policy, default_policy
 CONFIG = Path("/etc/focusguard/policy.json")
 HOSTS = Path("/etc/hosts")
 BACKUP = Path("/var/lib/focusguard/hosts.original")
+NETWORKMANAGER_STATE = Path("/var/lib/focusguard/networkmanager-state.json")
+SYSTEMD_RESOLVED_STATE = Path("/var/lib/focusguard/systemd-resolved-state.json")
 
 
 def load_policy() -> Policy:
@@ -56,8 +58,9 @@ def command_status(_: argparse.Namespace) -> int:
     print(f"Managed hosts block: {'present' if BEGIN in hosts_text else 'not installed'}")
     print(f"Mandatory adult domains configured: {len(policy.categories.get('adult', set()))}")
     print(f"Effective blocked domains: {len(policy.effective_domains())}")
-    print(f"NetworkManager integration: {'active' if Path('/var/lib/focusguard/networkmanager-state.json').exists() else 'not configured'}")
-    print(f"systemd-resolved integration: {'active' if Path('/var/lib/focusguard/systemd-resolved-state.json').exists() else 'not configured'}")
+    print(f"NetworkManager integration state: {'recorded' if NETWORKMANAGER_STATE.exists() else 'not configured'}")
+    print(f"systemd-resolved integration state: {'recorded' if SYSTEMD_RESOLVED_STATE.exists() else 'not configured'}")
+    print("Note: recorded integration state does not verify service health or the live DNS route.")
     print("Warning: DNS and hosts filtering do not defeat every DoH, VPN, proxy or administrator bypass.")
     return 0
 
@@ -121,6 +124,7 @@ def command_network_rollback(_: argparse.Namespace) -> int:
     rollback_networkmanager()
     print("Restored the previous NetworkManager DNS configuration.")
     return 0
+
 
 def command_resolved_activate(args: argparse.Namespace) -> int:
     require_root()
