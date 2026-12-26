@@ -1,13 +1,14 @@
 """Preflight and reversible deployment of generated policy files.
 
-This module deliberately does not change the active system resolver or firewall.
-It installs reviewed configuration artifacts only; activation is a separate,
-explicit administrator action with platform-specific checks.
+This module installs reviewed artifacts only. Active NetworkManager DNS
+integration is managed separately by focusguard.networkmanager.
 """
 from __future__ import annotations
+
 import os
 from pathlib import Path
 import shutil
+
 from .browser import firefox_policy, chromium_policy, render_policy
 from .dns import render_dnsmasq_config
 from .firewall import render_nftables_rules
@@ -17,18 +18,21 @@ from .policy import Policy
 SYSTEM_CONFIG = Path("/etc/focusguard")
 BACKUP_DIR = Path("/var/lib/focusguard/config-backups")
 
+
 def preflight() -> dict[str, bool]:
     return {
         "root": os.geteuid() == 0,
-        "systemd": Path("/run/systemd/system").exists(),\n        "networkmanager": Path("/run/NetworkManager").exists() and shutil.which("nmcli") is not None,
+        "systemd": Path("/run/systemd/system").exists(),
+        "networkmanager": Path("/run/NetworkManager").exists() and shutil.which("nmcli") is not None,
         "dnsmasq": shutil.which("dnsmasq") is not None,
         "nft": shutil.which("nft") is not None,
         "firefox": shutil.which("firefox") is not None,
         "chromium": any(shutil.which(name) for name in ("chromium", "chromium-browser", "google-chrome")),
     }
 
+
 def install_reviewed_configs(policy: Policy, *, root: Path = Path("/")) -> list[Path]:
-    """Install configs below root, preserving first originals and using atomic writes."""
+    """Install config artifacts below root, preserving first originals atomically."""
     if os.geteuid() != 0:
         raise PermissionError("configuration installation requires root")
     etc = root / "etc"
