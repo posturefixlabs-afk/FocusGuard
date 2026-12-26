@@ -140,6 +140,7 @@ def create_dashboard_server(
                 data = self._read_body()
                 policy = Policy.load(policy_path) if policy_path.exists() else Policy()
                 if path == "/api/categories":
+                    previous = policy.to_dict()
                     for category in ("social", "entertainment"):
                         enabled = data.get(category)
                         if type(enabled) is not bool:
@@ -148,12 +149,25 @@ def create_dashboard_server(
                             policy.enabled_categories.add(category)
                         else:
                             policy.enabled_categories.discard(category)
-                    policy.save(policy_path)
-                    if apply:
-                        apply(policy)
-                    else:
-                        from .enforcement import apply_active_policy
-                        apply_active_policy(policy)
+                    try:
+                        policy.save(policy_path)
+                        if apply:
+                            apply(policy)
+                        else:
+                            from .enforcement import apply_active_policy
+                            apply_active_policy(policy)
+                    except Exception:
+                        restored = Policy.from_dict(previous)
+                        restored.save(policy_path)
+                        try:
+                            if apply:
+                                apply(restored)
+                            else:
+                                from .enforcement import apply_active_policy
+                                apply_active_policy(restored)
+                        except Exception:
+                            pass
+                        raise
                     self._json(200, {"ok": True, "enabled_categories": sorted(policy.enabled_categories)})
                     return
                 if path == "/api/focus/start":
