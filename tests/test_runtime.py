@@ -53,10 +53,10 @@ def test_networkmanager_recovery_does_not_reload_healthy_backend(tmp_path):
     def runner(args, **kwargs):
         calls.append(args)
         if args[0] == "cat":
-            return CompletedProcess(args, 0, "nameserver 127.0.0.1\\n", "")
+            return CompletedProcess(args, 0, "nameserver 127.0.0.1\n", "")
         if args[-1] == "adult.example":
-            return CompletedProcess(args, 0, "0.0.0.0 adult.example\\n", "")
-        return CompletedProcess(args, 0, "93.184.216.34 example.com\\n", "")
+            return CompletedProcess(args, 0, "0.0.0.0 adult.example\n", "")
+        return CompletedProcess(args, 0, "93.184.216.34 example.com\n", "")
     passed, detail = recover_networkmanager(policy(), state_path=state, runner=runner)
     assert passed
     assert "no recovery action" in detail
@@ -76,12 +76,12 @@ def test_networkmanager_recovery_reloads_only_after_failed_checks(tmp_path):
             reloaded = True
             return CompletedProcess(args, 0, "", "")
         if args[0] == "cat":
-            text = "nameserver 127.0.0.1\\n" if reloaded else "nameserver 192.168.18.1\\n"
+            text = "nameserver 127.0.0.1\n" if reloaded else "nameserver 192.168.18.1\n"
             return CompletedProcess(args, 0, text, "")
         if args[-1] == "adult.example":
-            text = "0.0.0.0 adult.example\\n" if reloaded else "192.0.2.2 adult.example\\n"
+            text = "0.0.0.0 adult.example\n" if reloaded else "192.0.2.2 adult.example\n"
             return CompletedProcess(args, 0, text, "")
-        return CompletedProcess(args, 0, "93.184.216.34 example.com\\n", "")
+        return CompletedProcess(args, 0, "93.184.216.34 example.com\n", "")
     passed, detail = recover_networkmanager(policy(), state_path=state, runner=runner)
     assert passed
     assert "recovered" in detail
@@ -95,10 +95,10 @@ def test_networkmanager_recovery_reports_reload_failure(tmp_path):
     state.write_text("{}")
     def runner(args, **kwargs):
         if args[0] == "cat":
-            return CompletedProcess(args, 0, "nameserver 192.168.18.1\\n", "")
+            return CompletedProcess(args, 0, "nameserver 192.168.18.1\n", "")
         if args[-1] == "adult.example":
-            return CompletedProcess(args, 0, "192.0.2.2 adult.example\\n", "")
-        return CompletedProcess(args, 0, "93.184.216.34 example.com\\n", "")
+            return CompletedProcess(args, 0, "192.0.2.2 adult.example\n", "")
+        return CompletedProcess(args, 0, "93.184.216.34 example.com\n", "")
     def fail_reload(args, **kwargs):
         raise subprocess.CalledProcessError(1, args, stderr="reload failed")
     calls = 0
