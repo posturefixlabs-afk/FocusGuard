@@ -79,6 +79,27 @@ def validate_nftables_rules(text: str) -> None:
         raise ValueError("the dedicated dnsmasq service must be allowed to reach upstream DNS")
 
 
+def _dnsmasq_process_running(uid: int, proc_root: Path = Path("/proc")) -> bool:
+    try:
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return False
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            comm = (entry / "comm").read_text(encoding="utf-8").strip()
+            if comm != "dnsmasq":
+                continue
+            status = (entry / "status").read_text(encoding="utf-8")
+            uid_line = next(line for line in status.splitlines() if line.startswith("Uid:"))
+            if int(uid_line.split()[2]) == uid:
+                return True
+        except (OSError, ValueError, StopIteration):
+            continue
+    return False
+
+
 def activate_firewall(
     *, rules_path: Path = RULES_PATH, state_path: Path = STATE_PATH,
     service_path: Path = SERVICE_PATH, backup_path: Path = SERVICE_BACKUP,
@@ -111,6 +132,8 @@ def activate_firewall(
         raise RuntimeError("the dedicated dnsmasq system account is required for safe firewall DNS forwarding") from exc
     if dnsmasq_uid == 0:
         raise RuntimeError("refusing to allow upstream DNS from the root account")
+    if not _dnsmasq_process_running(dnsmasq_uid):
+        raise RuntimeError("FocusGuard dnsmasq must be running as the dnsmasq system account before firewall activation")
     service_existed = service_path.exists()
     previous_service = service_path.read_text(encoding="utf-8") if service_existed else None
     if service_existed and not backup_path.exists():
