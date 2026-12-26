@@ -51,7 +51,7 @@ def parse_adblock_domains(content: str) -> set[str]:
     """Extract only explicit whole-host rules; ignore paths, regexes and cosmetics."""
     rules = []
     for line in content.splitlines():
-        match = re.match(r"^\\|\\|([a-z0-9.-]+)\\^", line.strip(), re.IGNORECASE)
+        match = re.match(r"^\|\|([a-z0-9.-]+)\^", line.strip(), re.IGNORECASE)
         if match:
             rules.append(match.group(1))
     return parse_domain_lines("\\n".join(rules))
