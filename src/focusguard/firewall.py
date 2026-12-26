@@ -86,6 +86,8 @@ def activate_firewall(
     nft = shutil.which("nft")
     if nft is None:
         raise RuntimeError("nft command is required for firewall activation")
+    if rules_path.is_symlink() or service_path.is_symlink() or backup_path.is_symlink() or state_path.is_symlink():
+        raise RuntimeError("refusing to use symlinks for firewall rules, state, service or backup paths")
     if not rules_path.exists():
         raise FileNotFoundError(f"reviewable firewall rules are missing: {rules_path}")
     rules = rules_path.read_text(encoding="utf-8")
@@ -145,6 +147,8 @@ def rollback_firewall(
 ) -> None:
     if os.geteuid() != 0:
         raise PermissionError("firewall rollback requires root")
+    if state_path.is_symlink() or service_path.is_symlink() or backup_path.is_symlink():
+        raise RuntimeError("refusing to use symlinks during firewall rollback")
     if not state_path.exists():
         raise FileNotFoundError("no FocusGuard firewall activation state was found")
     try:
