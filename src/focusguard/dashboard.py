@@ -163,8 +163,8 @@ def create_dashboard_server(
                 policy = Policy.load(policy_path) if policy_path.exists() else Policy()
                 if path == "/api/categories":
                     session = focus_status(state_path=focus_state)
-                    if session and session["active"]:
-                        raise RuntimeError("stop the active focus session before changing categories")
+                    if session:
+                        raise RuntimeError("stop or restore the recorded focus session before changing categories")
                     previous = policy.to_dict()
                     for category in ("social", "entertainment"):
                         enabled = data.get(category)
