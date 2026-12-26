@@ -41,3 +41,14 @@ def test_deployment_rollback_restores_originals_and_removes_new_files(tmp_path, 
     assert not (tmp_path / "etc/chromium/policies/managed/focusguard.json").exists()
     assert not (tmp_path / "etc/focusguard/dnsmasq.conf").exists()
     assert not (tmp_path / "var/lib/focusguard/config-deployment-state.json").exists()
+
+
+def test_config_rollback_requires_firewall_rollback_first(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy.os, "geteuid", lambda: 0)
+    state = tmp_path / "var/lib/focusguard/config-deployment-state.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text('{"files":[]}')
+    firewall_state = tmp_path / "var/lib/focusguard/firewall-state.json"
+    firewall_state.write_text('{"family":"inet","table":"focusguard"}')
+    with pytest.raises(RuntimeError, match="roll back the active FocusGuard firewall"):
+        deploy.rollback_reviewed_configs(root=tmp_path)
