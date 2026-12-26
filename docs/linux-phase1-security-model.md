@@ -36,3 +36,28 @@ These layers are defence in depth, not a claim of absolute bypass resistance. Ad
 ## Acceptance evidence
 
 Automated tests prove deterministic rendering, policy validation, feed integrity checks and transactional file rollback logic. They do not prove live DNS interception, NetworkManager compatibility on a particular Linux Mint installation, browser policy pickup, firewall persistence, real-world feed coverage or resistance to VPN/DoH bypass. Those require real-device integration tests on the target distribution.
+
+
+## systemd-resolved backend (separate implementation)
+
+On systems using the systemd-resolved stub at 127.0.0.53, FocusGuard has a separate backend; do not use the NetworkManager dnsmasq-plugin activation command. The backend installs:
+- /etc/systemd/resolved.conf.d/99-focusguard.conf, routing the catch-all DNS route to 127.0.0.1 while retaining the 127.0.0.53 stub listener.
+- /etc/focusguard/dnsmasq-resolved.conf, a dedicated loopback-only dnsmasq configuration with explicit upstream servers and block rules.
+- /etc/systemd/system/focusguard-dnsmasq.service, a dedicated service independent of NetworkManager's dnsmasq plugin.
+
+The default upstreams are Cloudflare DNS (1.1.1.1 and 1.0.0.1). Choose different upstream IPs explicitly with repeated --upstream options if desired. The dnsmasq configuration uses no-resolv and rejects loopback upstreams so it cannot forward back into systemd-resolved. Existing explicit global DNS or routing directives in resolved.conf and its drop-ins cause activation to refuse rather than silently override them.
+
+Activation backs up the first original versions, validates the dnsmasq configuration, starts the dedicated service, restarts systemd-resolved, and checks a configured blocked domain through resolvectl. Rollback disables the dedicated service, restores the files, reloads systemd units and restarts systemd-resolved. The backend refuses unmanaged files at its target paths and refuses duplicate activation until rollback.
+
+Commands:
+```bash
+sudo focusguard resolved-activate
+sudo focusguard resolved-rollback
+```
+
+For another upstream:
+```bash
+sudo focusguard resolved-activate --upstream 9.9.9.9 --upstream 149.112.112.112
+```
+
+This backend is implemented and covered by isolated tests, but has not yet been exercised on the target Linux Mint machine. Do not activate it until local tests pass and the live acceptance procedure is reviewed. In particular, test normal permitted lookups, blocked lookups, reboot persistence, network reconnection, service failure recovery and rollback with the machine's actual resolver configuration. A static upstream choice will not automatically follow changes to DNS servers advertised by DHCP. This remains a known limitation to resolve or explicitly accept before Phase 1 acceptance.
