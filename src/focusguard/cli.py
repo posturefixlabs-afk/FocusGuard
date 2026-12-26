@@ -10,6 +10,7 @@ from .deploy import preflight
 from .runtime import diagnose_active_backend
 from .focus import DEFAULT_STATE as DEFAULT_FOCUS_STATE, focus_status, start_focus, stop_focus, tick_focus
 from .scheduler import DEFAULT_SCHEDULES, add_schedule, list_schedules, remove_schedule, tick_schedules
+from .dashboard import serve_dashboard
 from .watchdog import install_watchdog, recover_resolved_service, remove_watchdog
 from .dns import DEFAULT_UPSTREAMS
 from .domains import normalize_domain
@@ -35,6 +36,12 @@ def load_policy() -> Policy:
 def require_root() -> None:
     if os.geteuid() != 0:
         raise PermissionError("this command changes system protection; run it with sudo")
+
+
+def command_dashboard(args: argparse.Namespace) -> int:
+    require_root()
+    serve_dashboard(port=args.port)
+    return 0
 
 
 def command_preflight(_: argparse.Namespace) -> int:
@@ -264,6 +271,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("preflight", command_preflight, "check Linux protection prerequisites"),
         ("init", command_init, "create the system policy"),
         ("status", command_status, "show current protection status"),
+        ("dashboard", command_dashboard, "run the local authenticated management dashboard"),
         ("doctor", command_doctor, "run read-only live protection diagnostics"),
         ("watchdog", command_watchdog, "recover an inactive dedicated DNS service and expire focus sessions"),
         ("focus-start", command_focus_start, "start a timed focus session"),
@@ -286,6 +294,8 @@ def build_parser() -> argparse.ArgumentParser:
     ]
     for name, handler, help_text in commands:
         command = sub.add_parser(name, help=help_text)
+        if name == "dashboard":
+            command.add_argument("--port", type=int, default=8765)
         if name == "focus-start":
             command.add_argument("minutes", type=int)
         if name == "schedule-add":
