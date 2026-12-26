@@ -191,7 +191,10 @@ sudo focusguard firewall-rollback
 ```
 
 The firewall rules block outbound conventional DNS on port 53 and DNS-over-TLS
-or DNS-over-QUIC on port 853, while allowing loopback DNS to FocusGuard. This
+or DNS-over-QUIC on port 853, while allowing loopback DNS to FocusGuard and
+allowing upstream port-53 queries only from the dedicated unprivileged
+`dnsmasq` system account. FocusGuard verifies that account exists and runs
+its resolver under that account before enabling the exception. This
 is a system-wide change, so activate it only after reviewing the generated
 `/etc/focusguard/firewall.nft` file. The activation is explicit and installs a dedicated systemd service so the
 rules are restored at boot. It can be rolled back with the command above;
