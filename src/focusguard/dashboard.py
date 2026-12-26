@@ -89,6 +89,10 @@ def create_dashboard_server(
             raise ValueError("remote dashboard host must be a literal IP address") from exc
         if ip.is_loopback or not ip.is_private or ip.version != 4:
             raise ValueError("remote dashboard must bind to a private LAN IPv4 address")
+        if certfile.is_symlink() or keyfile.is_symlink() or not certfile.is_file() or not keyfile.is_file():
+            raise ValueError("TLS certificate and key must be regular non-symlink files")
+        if keyfile.stat().st_mode & 0o077:
+            raise PermissionError("TLS private key permissions must be 0600 or stricter")
     if len(token) < 32:
         raise ValueError("dashboard token must contain at least 32 characters")
 
@@ -293,7 +297,7 @@ def create_dashboard_certificate(
         raise ValueError("certificate address must be a valid IP address") from exc
     if address.is_loopback or not address.is_private or address.version != 4:
         raise ValueError("certificate address must be a private IPv4 LAN address")
-    if certfile.exists() or keyfile.exists():
+    if certfile.exists() or keyfile.exists() or certfile.is_symlink() or keyfile.is_symlink():
         raise FileExistsError("dashboard certificate or key already exists; refusing to overwrite")
     certfile.parent.mkdir(parents=True, exist_ok=True)
     keyfile.parent.mkdir(parents=True, exist_ok=True)
