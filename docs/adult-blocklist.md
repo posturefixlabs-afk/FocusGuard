@@ -23,7 +23,7 @@ Sinfonietta's separate `snuff-hosts` source is excluded as requested. It was not
 
 Run `python tools/build_adult_blocklist.py` from the repository root. The builder downloads each immutable commit URL, enforces a 10 MiB per-source limit, verifies pinned source SHA-256 values where provided, parses hosts/plain-domain entries and explicit Adblock host rules, validates and deduplicates domains, verifies required regression entries such as `xvideos.com`, then writes both `data/adult-domains.txt` and `android/app/src/main/assets/adult-domains.txt`.
 
-The final merged count and SHA-256 are generated and printed by CI; they are not hard-coded because the newly added pinned sources are parsed during the build.
+The pinned merged snapshot contains **369,783 unique domains**. Its SHA-256 is `043211fb40f2bce6c2c7e8d2cb9f2d1e6415b481a823626d24e2351eba275ad3`. CI regenerates the snapshot and verifies both values.
 
 ## Attribution and licensing notes
 
