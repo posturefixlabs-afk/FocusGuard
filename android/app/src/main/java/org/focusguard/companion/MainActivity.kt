@@ -112,11 +112,14 @@ class MainActivity : Activity() {
         body: JSONObject?,
         onSuccess: (JSONObject) -> Unit
     ) {
+        val base = address.text.toString().trim().trimEnd('/')
+        val accessToken = token.text.toString().trim()
+        val pin = fingerprint.text.toString().filter { it.isLetterOrDigit() }.lowercase()
         button.isEnabled = false
         status.text = "Connecting securely…"
         executor.execute {
             try {
-                val result = request(path, method, body)
+                val result = request(path, method, body, base, accessToken, pin)
                 runOnUiThread { onSuccess(result) }
             } catch (error: Exception) {
                 runOnUiThread { status.text = "Request failed: ${error.message}" }
@@ -126,12 +129,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun request(path: String, method: String, body: JSONObject?): JSONObject {
-        val base = address.text.toString().trim().trimEnd('/')
+    private fun request(
+        path: String, method: String, body: JSONObject?,
+        base: String, accessToken: String, pin: String
+    ): JSONObject {
         require(base.startsWith("https://")) { "Server URL must start with https://" }
-        val pin = fingerprint.text.toString().filter { it.isLetterOrDigit() }.lowercase()
         require(pin.length == 64) { "Enter the 64-character SHA-256 certificate fingerprint" }
-        val accessToken = token.text.toString().trim()
         require(accessToken.length >= 32) { "Dashboard token is too short" }
 
         val connection = (URL(base + path).openConnection() as HttpsURLConnection)
