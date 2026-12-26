@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
+import ipaddress
 import json
 import os
+import ssl
+import subprocess
 from pathlib import Path
 import secrets
 from typing import Callable
@@ -15,6 +19,8 @@ from .policy import Policy
 from .runtime import diagnose_active_backend
 
 DASHBOARD_TOKEN = Path("/var/lib/focusguard/dashboard.token")
+DASHBOARD_CERT = Path("/etc/focusguard/dashboard.crt")
+DASHBOARD_KEY = Path("/etc/focusguard/dashboard.key")
 DASHBOARD_HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FocusGuard</title><style>
@@ -84,8 +90,10 @@ def create_dashboard_server(
 
         def _authorized(self) -> bool:
             host_header = self.headers.get("Host", "")
-            if not (host_header.startswith("127.0.0.1:") or host_header.startswith("localhost:") or host_header.startswith("[::1]:")):
-                self._json(403, {"error": "invalid local Host header"})
+            host_name = host_header.rsplit(":", 1)[0].strip("[]")
+            allowed_hosts = {"127.0.0.1", "localhost", "::1", host}
+            if host_name not in allowed_hosts:
+                self._json(403, {"error": "Host header does not match the configured dashboard address"})
                 return False
             supplied = self.headers.get("Authorization", "")
             expected = "Bearer " + token
@@ -185,15 +193,63 @@ def create_dashboard_server(
             except (OSError, ValueError, RuntimeError, TypeError) as exc:
                 self._json(400, {"error": str(exc)})
 
-    return ThreadingHTTPServer((host, port), Handler)
+    server = ThreadingHTTPServer((host, port), Handler)
+    if certfile is not None and keyfile is not None:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(str(certfile), str(keyfile))
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+    return server
 
 
-def serve_dashboard(*, token_path: Path = DASHBOARD_TOKEN, port: int = 8765) -> None:
+def create_dashboard_certificate(
+    ip_address: str, *, certfile: Path = DASHBOARD_CERT, keyfile: Path = DASHBOARD_KEY,
+    runner: Callable = subprocess.run,
+) -> str:
+    try:
+        address = ipaddress.ip_address(ip_address)
+    except ValueError as exc:
+        raise ValueError("certificate address must be a valid IP address") from exc
+    if address.is_loopback or not address.is_private or address.version != 4:
+        raise ValueError("certificate address must be a private IPv4 LAN address")
+    if certfile.exists() or keyfile.exists():
+        raise FileExistsError("dashboard certificate or key already exists; refusing to overwrite")
+    certfile.parent.mkdir(parents=True, exist_ok=True)
+    keyfile.parent.mkdir(parents=True, exist_ok=True)
+    runner([
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+        "-keyout", str(keyfile), "-out", str(certfile), "-days", "365",
+        "-subj", "/CN=FocusGuard", "-addext", f"subjectAltName=IP:{address}",
+    ], check=True, capture_output=True, text=True, timeout=30)
+    os.chmod(keyfile, 0o600)
+    os.chmod(certfile, 0o644)
+    return certificate_fingerprint(certfile)
+
+
+def certificate_fingerprint(certfile: Path) -> str:
+    pem = certfile.read_text(encoding="ascii")
+    der = ssl.PEM_cert_to_DER_cert(pem)
+    return hashlib.sha256(der).hexdigest()
+
+
+def serve_dashboard(
+    *, token_path: Path = DASHBOARD_TOKEN, port: int = 8765,
+    host: str = "127.0.0.1", certfile: Path | None = None,
+    keyfile: Path | None = None,
+) -> None:
     token = load_or_create_token(token_path)
-    server = create_dashboard_server(token=token, port=port)
-    print(f"FocusGuard dashboard: http://127.0.0.1:{port}")
+    remote = host not in {"127.0.0.1", "::1"}
+    server = create_dashboard_server(
+        token=token, port=port, host=host, certfile=certfile,
+        keyfile=keyfile, allow_remote=remote,
+    )
+    scheme = "https" if remote else "http"
+    print(f"FocusGuard dashboard: {scheme}://{host}:{port}")
+    if remote:
+        print(f"TLS certificate SHA-256 fingerprint: {certificate_fingerprint(certfile)}")
+        print("LAN access is enabled only on the selected private IP. No firewall rules were changed.")
     print(f"Dashboard access token: {token}")
-    print("Keep this token private. Press Ctrl+C to stop.")
+    print("Keep the token and certificate fingerprint private. Press Ctrl+C to stop.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
