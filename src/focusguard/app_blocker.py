@@ -129,10 +129,12 @@ def scan_processes(
             if effective_uid != target_uid:
                 continue
             comm = (entry / "comm").read_text(encoding="utf-8").strip()
-            executable = (entry / "exe").resolve(strict=True).name
-            if executable.endswith(" (deleted)"):
-                executable = executable[:-10]
-            matched = executable if executable in names else comm if comm in names else None
+            matched = comm if comm in names else None
+            if matched is None:
+                executable = (entry / "exe").resolve(strict=True).name
+                if executable.endswith(" (deleted)"):
+                    executable = executable[:-10]
+                matched = executable if executable in names else None
             if matched is None:
                 continue
             pid = int(entry.name)
