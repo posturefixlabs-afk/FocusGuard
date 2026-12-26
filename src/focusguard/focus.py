@@ -9,6 +9,7 @@ from typing import Callable
 
 from .enforcement import apply_active_policy
 from .policy import Policy
+from .hosts import atomic_write
 
 DEFAULT_STATE = Path("/var/lib/focusguard/focus-session.json")
 MAX_DURATION_MINUTES = 480
@@ -58,7 +59,7 @@ def start_focus(
         policy.save(policy_path)
         apply(policy)
         state_path.parent.mkdir(parents=True, exist_ok=True)
-        state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+        atomic_write(state_path, json.dumps(state, indent=2) + "\n")
     except Exception:
         restored = Policy.from_dict(previous)
         restored.save(policy_path)
