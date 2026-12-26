@@ -242,6 +242,8 @@ def rollback_systemd_resolved(
     if not state_path.exists():
         raise FileNotFoundError("no FocusGuard systemd-resolved activation state was found")
     state = json.loads(state_path.read_text(encoding="utf-8"))
+    if not isinstance(state, dict):
+        raise RuntimeError("systemd-resolved rollback state is invalid")
     records = state.get("files")
     expected = (
         (root / RESOLVED_DROPIN_REL, root / BACKUP_REL / RESOLVED_DROPIN_REL),
