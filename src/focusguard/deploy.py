@@ -62,7 +62,7 @@ def install_reviewed_configs(policy: Policy, *, root: Path = Path("/")) -> list[
             atomic_write(target, content)
             written.append(target)
         state_path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(state_path, json.dumps({"files": records}, indent=2) + "\\n")
+        atomic_write(state_path, json.dumps({"files": records}, indent=2) + "\n")
     except Exception:
         _restore_config_records(records)
         raise
