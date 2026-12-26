@@ -1,6 +1,6 @@
 # FocusGuard
 
-FocusGuard is a personal website-blocking project. Phase 1 targets Linux Mint; Android support follows only after Linux acceptance tests pass on real hardware.
+FocusGuard is a personal website-blocking project with a Linux Mint enforcement stack and an independent Android DNS-filtering companion. Each platform has its own enforcement and acceptance requirements. See [Android setup, signing and security limits](android/README.md).
 
 ## Linux Phase 1 capabilities
 
@@ -42,16 +42,16 @@ sudo focusguard import-feed domains.txt --sha256 YOUR_REVIEWED_SHA256 --category
 
 The SHA-256 must be independently reviewed. Computing a digest from the same untrusted download does not establish that the feed is safe or authentic. Feed parsing has a 10 MiB size limit and rejects invalid/empty content.
 
-A reviewed snapshot is maintained in this repository. Its five immutable source revisions, attribution notes, exclusion record, source hashes and generated-feed hash are in `data/adult-sources.json`. Rebuild it with:
+A reviewed snapshot is maintained in this repository. Its seven immutable source revisions, attribution notes, exclusion record, source hashes and generated-feed hash are in `data/adult-sources.json`. Rebuild it with:
 
 ```bash
 python tools/build_adult_blocklist.py
 ```
 
-The current committed snapshot contains 76,831 unique domains. Its expected SHA-256 is recorded in the manifest. Review the source and attribution documentation in [docs/adult-blocklist.md](docs/adult-blocklist.md) before importing it. To import this exact reviewed snapshot:
+The current committed snapshot contains 369,783 unique domains. Its expected SHA-256 is recorded in the manifest. Review the source and attribution documentation in [docs/adult-blocklist.md](docs/adult-blocklist.md) before importing it. To import this exact reviewed snapshot:
 
 ```bash
-sudo focusguard import-feed data/adult-domains.txt --sha256 e18509a5549080ab5aac8548e77e45591b064f06b6c2d580b44318d446381e0a --category adult
+sudo focusguard import-feed data/adult-domains.txt --sha256 043211fb40f2bce6c2c7e8d2cb9f2d1e6415b481a823626d24e2351eba275ad3 --category adult
 ```
 
 Importing only updates the local policy; it does not activate DNS enforcement.

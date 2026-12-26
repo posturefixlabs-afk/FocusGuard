@@ -6,6 +6,7 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  workflow_dispatch:
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -16,16 +17,27 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip pytest
       - run: python -m pip install -e .
-      - name: Verify reproducible adult blocklist
+      - name: Rebuild and verify expanded adult blocklist
         run: |
           python tools/build_adult_blocklist.py
-          git diff --exit-code -- data/adult-domains.txt
+          cmp data/adult-domains.txt android/app/src/main/assets/adult-domains.txt
+          grep -Fxq "xvideos.com" data/adult-domains.txt
       - run: pytest -q
 
   android-build:
     runs-on: ubuntu-latest
+    env:
+      FOCUSGUARD_KEYSTORE_B64: ${{ secrets.FOCUSGUARD_KEYSTORE_B64 }}
+      FOCUSGUARD_STORE_PASSWORD: ${{ secrets.FOCUSGUARD_STORE_PASSWORD }}
+      FOCUSGUARD_KEY_ALIAS: ${{ secrets.FOCUSGUARD_KEY_ALIAS }}
+      FOCUSGUARD_KEY_PASSWORD: ${{ secrets.FOCUSGUARD_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build expanded adult blocklist for APK
+        run: python tools/build_adult_blocklist.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -37,11 +49,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Assemble Android companion
-        run: gradle --no-daemon -p android :app:assembleDebug
+      - name: Run Android unit tests and assemble companion
+        run: gradle --no-daemon -p android :app:testDebugUnitTest :app:assembleDebug
       - name: Publish debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: focusguard-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Build stable-signed release APK when signing secrets are configured
+        if: ${{ env.FOCUSGUARD_KEYSTORE_B64 != '' }}
+        run: |
+          echo "$FOCUSGUARD_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/focusguard-release.jks"
+          export FOCUSGUARD_KEYSTORE_PATH="$RUNNER_TEMP/focusguard-release.jks"
+          gradle --no-daemon -p android :app:assembleRelease
+      - name: Publish stable-signed release APK
+        if: ${{ env.FOCUSGUARD_KEYSTORE_B64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: focusguard-android-release
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

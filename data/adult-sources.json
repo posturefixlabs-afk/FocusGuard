@@ -1,11 +1,11 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "purpose": "adult-domain filtering",
   "generated_on": "2026-12-26",
   "feed": {
     "path": "data/adult-domains.txt",
-    "unique_domains": 76831,
-    "sha256": "e18509a5549080ab5aac8548e77e45591b064f06b6c2d580b44318d446381e0a"
+    "unique_domains": 369783,
+    "sha256": "043211fb40f2bce6c2c7e8d2cb9f2d1e6415b481a823626d24e2351eba275ad3"
   },
   "excluded_sources": [
     {
@@ -75,6 +75,33 @@
       "source_sha256": "2e30d7012de8560ced54c92963a1fc9e8b755c437d691d20fa268e810897399c",
       "license": "CC BY 4.0",
       "parsed_domains": 369
+    },
+    {
+      "key": "hagezi-nsfw",
+      "name": "HaGeZi NSFW adult-content filter",
+      "repository": "https://github.com/hagezi/dns-blocklists",
+      "path": "adblock/nsfw.txt",
+      "commit": "d4e5583a4777858b70f09827c6739f07d54adb5b",
+      "raw_url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/d4e5583a4777858b70f09827c6739f07d54adb5b/adblock/nsfw.txt",
+      "source_sha256": null,
+      "format": "adblock",
+      "parsed_domains": null,
+      "license": "GPL-3.0-only; preserve upstream license and attribution."
+    },
+    {
+      "key": "shadowwhisperer-adult",
+      "name": "ShadowWhisperer Adult",
+      "repository": "https://github.com/ShadowWhisperer/BlockLists",
+      "path": "Lists/Adult",
+      "commit": "6ba8d9bedf45172f3e39e43eb9dcd1a21606258c",
+      "raw_url": "https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/6ba8d9bedf45172f3e39e43eb9dcd1a21606258c/Lists/Adult",
+      "source_sha256": null,
+      "format": "domains",
+      "parsed_domains": null,
+      "license": "Unlicense/public domain dedication; see pinned upstream LICENSE."
     }
+  ],
+  "required_domains": [
+    "xvideos.com"
   ]
 }

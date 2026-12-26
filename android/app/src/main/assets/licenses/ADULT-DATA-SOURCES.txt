@@ -1,0 +1,12 @@
+FocusGuard adult-domain dataset attribution
+
+HaGeZi NSFW: https://github.com/hagezi/dns-blocklists
+Pinned commit: d4e5583a4777858b70f09827c6739f07d54adb5b
+License: GPL-3.0 (see HaGeZi-GPL-3.0.txt)
+Imported rules: explicit whole-host Adblock rules only.
+
+ShadowWhisperer Adult: https://github.com/ShadowWhisperer/BlockLists
+Pinned commit: 6ba8d9bedf45172f3e39e43eb9dcd1a21606258c
+License: Unlicense/public-domain dedication (see ShadowWhisperer-Unlicense.txt)
+
+Original FocusGuard source snapshots and their attribution are documented in docs/adult-blocklist.md and data/adult-sources.json. The combined data is domain-level and may contain false positives.

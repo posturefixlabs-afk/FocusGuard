@@ -1,13 +1,17 @@
 package org.focusguard.companion
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -30,6 +34,7 @@ class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var root: LinearLayout
     private lateinit var protectionStatus: TextView
+    private lateinit var commitmentStatus: TextView
     private lateinit var protectionButton: Button
     private lateinit var adultSwitch: CheckBox
     private lateinit var domainInput: EditText
@@ -41,6 +46,7 @@ class MainActivity : Activity() {
     private lateinit var remoteSocial: CheckBox
     private lateinit var remoteEntertainment: CheckBox
     private val policy by lazy { PolicyStore(this) }
+    private val commitment by lazy { CommitmentStore(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,10 +106,10 @@ class MainActivity : Activity() {
             textSize = 16f
             setTextColor(Color.WHITE)
             buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(22, 190, 155))
-            setOnCheckedChangeListener { _, checked -> policy.setAdultProtectionEnabled(checked) }
         }
+        configureAdultSwitchListener()
         rules.addView(adultSwitch)
-        rules.addView(text("Blocks against the bundled 76,831-domain adult list. Enabled by default.", 12f, Color.rgb(160, 177, 197)))
+        rules.addView(text("Blocks against an expanded, multi-source adult-domain list. Enabled by default.", 12f, Color.rgb(160, 177, 197)))
         rules.addView(text("Custom blocked domains", 16f, Color.WHITE, true).apply {
             setPadding(0, dp(18), 0, dp(6))
         })
@@ -122,6 +128,24 @@ class MainActivity : Activity() {
         domainList = column().apply { setPadding(0, dp(10), 0, 0) }
         rules.addView(domainList)
         root.addView(rules)
+
+        val commitmentCard = card()
+        commitmentCard.addView(text("COMMITMENT MODE", 11f, Color.rgb(139, 158, 180), true))
+        commitmentStatus = text("Checking device management…", 14f, Color.WHITE, true).apply {
+            setPadding(0, dp(10), 0, dp(6))
+        }
+        commitmentCard.addView(commitmentStatus)
+        commitmentCard.addView(text(
+            "A trusted person sets the one-time PIN. Removing rules or disabling protection then requires their authorization.",
+            12f, Color.rgb(160, 177, 197)
+        ))
+        val pinSetup = button("Set accountability PIN with trusted person")
+        pinSetup.setOnClickListener { configureAccountabilityPin() }
+        commitmentCard.addView(pinSetup)
+        val ownerSetup = button("Apply device-owner protection")
+        ownerSetup.setOnClickListener { configureDeviceOwner() }
+        commitmentCard.addView(ownerSetup)
+        root.addView(commitmentCard)
 
         val remote = card()
         remote.addView(text("LINUX COMPANION", 11f, Color.rgb(139, 158, 180), true))
@@ -176,13 +200,30 @@ class MainActivity : Activity() {
     }
 
     private fun refreshLocalState() {
-        val enabled = getSharedPreferences(FocusGuardVpnService.STATUS_PREFS, MODE_PRIVATE)
-            .getBoolean(FocusGuardVpnService.KEY_RUNNING, false)
-        protectionStatus.text = if (enabled) "You are protected" else "Protection is off"
-        protectionStatus.setTextColor(if (enabled) Color.rgb(50, 220, 170) else Color.WHITE)
-        protectionButton.text = if (enabled) "Turn protection off" else "Enable protection"
+        val prefs = getSharedPreferences(FocusGuardVpnService.STATUS_PREFS, MODE_PRIVATE)
+        val serviceRunning = prefs.getBoolean(FocusGuardVpnService.KEY_RUNNING, false)
+        val vpnTransportActive = getSystemService(ConnectivityManager::class.java).allNetworks.any { network ->
+            getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        val enabled = serviceRunning && vpnTransportActive
+        protectionStatus.text = when {
+            enabled -> "You are protected"
+            serviceRunning -> "VPN status unverified — not protected"
+            prefs.contains(FocusGuardVpnService.KEY_LAST_ERROR) -> "Protection failed to start"
+            else -> "Protection is off"
+        }
+        protectionStatus.setTextColor(
+            if (enabled) Color.rgb(50, 220, 170)
+            else if (serviceRunning) Color.rgb(255, 190, 80)
+            else Color.WHITE
+        )
+        protectionButton.text = if (serviceRunning) "Turn protection off" else "Enable protection"
+        adultSwitch.setOnCheckedChangeListener(null)
         adultSwitch.isChecked = policy.adultProtectionEnabled()
+        configureAdultSwitchListener()
         refreshDomainList()
+        refreshCommitmentState()
     }
 
     private fun refreshDomainList() {
@@ -196,9 +237,159 @@ class MainActivity : Activity() {
             val item = row()
             item.addView(text(domain, 14f, Color.WHITE).apply { layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f); gravity = android.view.Gravity.CENTER_VERTICAL })
             val remove = button("Remove")
-            remove.setOnClickListener { policy.removeDomain(domain); refreshDomainList() }
+            remove.setOnClickListener { requestAuthorization { policy.removeDomain(domain); refreshDomainList() } }
             item.addView(remove)
             domainList.addView(item)
+        }
+    }
+
+
+    private fun configureAdultSwitchListener() {
+        adultSwitch.setOnCheckedChangeListener { _, checked ->
+            if (checked) {
+                policy.setAdultProtectionEnabled(true)
+            } else {
+                // Restore the visual state immediately; only commit the change after trustee authorization.
+                adultSwitch.setOnCheckedChangeListener(null)
+                adultSwitch.isChecked = true
+                configureAdultSwitchListener()
+                if (!commitment.hasPin()) {
+                    toast("Set an accountability PIN with your trusted person first.")
+                } else {
+                    requestAuthorization {
+                        adultSwitch.setOnCheckedChangeListener(null)
+                        adultSwitch.isChecked = false
+                        configureAdultSwitchListener()
+                        policy.setAdultProtectionEnabled(false)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun refreshCommitmentState() {
+        if (!::commitmentStatus.isInitialized) return
+        val owner = DeviceOwnerPolicy.isOwner(this)
+        val pin = commitment.hasPin()
+        commitmentStatus.text = buildString {
+            append(if (owner) "DEVICE OWNER: ENROLLED" else "DEVICE OWNER: NOT ENROLLED")
+            append("\n")
+            append(if (pin) "Accountability PIN: configured" else "Accountability PIN: not configured")
+            if (owner) append("\nUninstall and VPN settings restrictions can be enforced.")
+            else append("\nApp-level controls alone can still be bypassed by uninstalling or clearing app data.")
+        }
+        commitmentStatus.setTextColor(if (owner && pin) Color.rgb(50, 220, 170) else Color.WHITE)
+    }
+
+    private fun configureAccountabilityPin() {
+        if (BuildConfig.BUILD_TYPE != "release" || !DeviceOwnerPolicy.isOwner(this)) {
+            toast("Enroll the stable-signed release build as Device Owner before configuring the accountability PIN.")
+            return
+        }
+        if (commitment.hasPin()) {
+            toast("The accountability PIN is already configured and cannot be reset in-app.")
+            return
+        }
+        val first = EditText(this).apply {
+            hint = "6–12 digit PIN"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        val second = EditText(this).apply {
+            hint = "Confirm PIN"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        val fields = column().apply {
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(first)
+            addView(second)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Trusted-person setup")
+            .setMessage("Ask your trusted person to enter a new PIN. They should keep it private from you. This PIN cannot be reset inside FocusGuard.")
+            .setView(fields)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save PIN") { _, _ ->
+                try {
+                    commitment.setPin(first.text.toString(), second.text.toString())
+                    refreshCommitmentState()
+                    toast("Accountability PIN configured.")
+                } catch (error: Exception) {
+                    toast(error.message ?: "Could not configure PIN.")
+                }
+            }
+            .show()
+    }
+
+    private fun requestAuthorization(action: () -> Unit) {
+        if (!commitment.hasPin()) {
+            toast("A trusted person must configure the accountability PIN first.")
+            return
+        }
+        val remaining = commitment.lockoutRemainingMs()
+        if (remaining > 0) {
+            toast("PIN locked for ${(remaining / 60000L) + 1} more minute(s).")
+            return
+        }
+        val field = EditText(this).apply {
+            hint = "Trusted-person PIN"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Authorization required")
+            .setMessage("Ask your trusted person to enter the accountability PIN.")
+            .setView(field)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Authorize") { _, _ ->
+                if (commitment.verifyPin(field.text.toString())) {
+                    action()
+                } else {
+                    val wait = commitment.lockoutRemainingMs()
+                    if (wait > 0) toast("Too many attempts. Locked for 15 minutes.")
+                    else toast("Incorrect PIN.")
+                }
+            }
+            .show()
+    }
+
+    private fun configureDeviceOwner() {
+        if (BuildConfig.BUILD_TYPE != "release") {
+            AlertDialog.Builder(this)
+                .setTitle("Stable release APK required")
+                .setMessage("This debug APK is for testing only. Do not enroll it as Device Owner. Configure the permanent release-signing key in GitHub Actions, download the signed release APK, install it, and only then enroll Device Owner.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        if (!DeviceOwnerPolicy.isOwner(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Device Owner enrollment required")
+                .setMessage(
+                    "This stronger mode requires a factory-reset phone with no Google or Samsung accounts added before enrollment. After the reset, finish setup without adding accounts, install this APK, enable Developer options and Wireless debugging, pair ADB from your Linux computer, then run:\n\nadb shell dpm set-device-owner org.focusguard.companion/.FocusGuardDeviceAdminReceiver\n\nReopen FocusGuard and tap Apply device-owner protection. Do not reset until you have the replacement APK and can complete these steps."
+                )
+                .setPositiveButton("Understood", null)
+                .show()
+            return
+        }
+        val consent = VpnService.prepare(this)
+        if (consent != null) {
+            startActivityForResult(consent, OWNER_VPN_REQUEST)
+        } else {
+            applyDeviceOwnerPolicies()
+        }
+    }
+
+    private fun applyDeviceOwnerPolicies() {
+        try {
+            commitmentStatus.text = DeviceOwnerPolicy.apply(this)
+            refreshCommitmentState()
+            toast("Device Owner restrictions applied.")
+        } catch (error: Exception) {
+            refreshCommitmentState()
+            AlertDialog.Builder(this)
+                .setTitle("Could not apply all device restrictions")
+                .setMessage(error.message ?: "Android rejected a device policy.")
+                .setPositiveButton("OK", null)
+                .show()
         }
     }
 
@@ -206,8 +397,10 @@ class MainActivity : Activity() {
         val active = getSharedPreferences(FocusGuardVpnService.STATUS_PREFS, MODE_PRIVATE)
             .getBoolean(FocusGuardVpnService.KEY_RUNNING, false)
         if (active) {
-            startService(Intent(this, FocusGuardVpnService::class.java).setAction(FocusGuardVpnService.ACTION_STOP))
-            refreshLocalState()
+            requestAuthorization {
+                startService(Intent(this, FocusGuardVpnService::class.java).setAction(FocusGuardVpnService.ACTION_STOP))
+                refreshLocalState()
+            }
             return
         }
         val consent = VpnService.prepare(this)
@@ -226,6 +419,11 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == VPN_REQUEST) {
             if (resultCode == RESULT_OK) startVpnService() else toast("VPN permission is required to enable protection.")
+        } else if (requestCode == OWNER_VPN_REQUEST) {
+            if (resultCode == RESULT_OK) {
+                startVpnService()
+                applyDeviceOwnerPolicies()
+            } else toast("VPN permission is required before setting FocusGuard as always-on VPN.")
         }
     }
 
@@ -350,5 +548,5 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    companion object { private const val VPN_REQUEST = 4101 }
+    companion object { private const val VPN_REQUEST = 4101; private const val OWNER_VPN_REQUEST = 4102 }
 }
